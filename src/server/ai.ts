@@ -21,7 +21,7 @@ function getAiClient(): GoogleGenAI {
     apiKey,
     httpOptions: {
       headers: {
-        'User-Agent': 'aistudio-build',
+        'User-Agent': 'brave-seguros-itsm',
       },
     },
   });
@@ -37,7 +37,11 @@ aiRouter.post('/triage', requireAuth, requirePermission('ai-assistant', 'create'
     }
 
     const ai = getAiClient();
-    const existingTickets = await db.select().from(tickets).orderBy(desc(tickets.createdAt)).limit(15);
+    const u = req.authUser!;
+    const existingTickets = (await db.select().from(tickets).orderBy(desc(tickets.createdAt)).limit(40))
+      .filter((t) => u.dataScope === 'all' || t.requesterId === u.id || t.assigneeId === u.id ||
+        (u.dataScope === 'department' && t.departmentId === u.departmentId))
+      .slice(0, 15);
     const kbList = await db
       .select()
       .from(knowledgeArticles)
@@ -57,7 +61,7 @@ ${kbList.map((k) => `${k.articleCode}: ${k.title} (tags: ${k.tags})`).join('\n')
 Devolve uma recomendação estruturada de triagem ITIL 4. Lembra-te: nunca executes alterações nem encerres registos; apenas recomenda ao operador humano.`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
       contents: prompt,
       config: {
         systemInstruction:
@@ -112,7 +116,7 @@ aiRouter.post('/rca', requireAuth, requirePermission('ai-assistant', 'create'), 
     const ai = getAiClient();
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
       contents: `Ajuda na análise de causa-raiz (5 Porquês e plano de remediação) para o seguinte problema/incidente da Brave Seguros:\nTítulo: ${title}\nDescrição: ${description}\nContexto adicional: ${context || 'N/A'}`,
       config: {
         systemInstruction: 'Responde em Português com rigor técnico ITIL 4.',
@@ -157,7 +161,7 @@ aiRouter.post('/executive-brief', requireAuth, requirePermission('ai-assistant',
       user.dataScope === 'all' ? await db.select().from(risks).limit(10) : [];
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
       contents: `Gera um resumo executivo operacional e recomendações de melhoria contínua (ITIL 4) exclusivamente com base nos dados autorizados para ${user.fullName} (${user.roleName}, âmbito: ${user.dataScope}):
 
 Tickets (${scopedTickets.length}):
@@ -226,15 +230,15 @@ Tickets Visíveis ao Utilizador:
 ${visibleTickets.slice(0, 10).map((t) => `- ${t.ticketNumber} (${t.status}, ${t.priority}): ${t.title}`).join('\n')}`;
 
     const chat = ai.chats.create({
-      model: 'gemini-4-hydrogen',
+      model: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
       config: { systemInstruction: systemContext },
-      history: (history || []).slice(-8).map((h) => ({
-        role: h.role,
-        parts: [{ text: h.text }],
+      history: (Array.isArray(history) ? history : []).slice(-8).map((h) => ({
+        role: h?.role === 'model' ? 'model' : 'user',
+        parts: [{ text: String(h?.text || '').slice(0, 4000) }],
       })),
     });
 
-    const response = await chat.sendMessage({ message });
+    const response = await chat.sendMessage({ message: String(message).slice(0, 4000) });
 
     res.json({
       reply: response.text || 'Sem resposta gerada.',

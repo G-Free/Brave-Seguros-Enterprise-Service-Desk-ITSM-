@@ -3,8 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
-import { apiRouter } from './src/server/apiRouter.ts';
-import { aiRouter } from './src/server/ai.ts';
+import { createApp } from './src/server/app.ts';
 
 dotenv.config();
 
@@ -12,25 +11,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
-  const app = express();
-  const PORT = 3000;
-
-  app.set('trust proxy', 1);
-  app.use(express.json({ limit: '2mb' }));
-
-  // Security headers compatible with iframe embedding
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    next();
-  });
-
-  app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'brave-seguros-itsm' });
-  });
-
-  app.use('/api', apiRouter);
-  app.use('/api/ai', aiRouter);
+  const app = createApp();
+  const PORT = Number(process.env.PORT) || 3000;
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

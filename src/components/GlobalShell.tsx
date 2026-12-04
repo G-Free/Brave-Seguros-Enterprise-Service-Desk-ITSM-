@@ -8,7 +8,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
-import { apiFetch, formatDateTimePt } from '../lib/api';
+import { apiFetch, formatDateTimePt, setAuthToken } from '../lib/api';
 import { AuthUser, MODULES_CATALOG, ModuleId } from '../types/itsm';
 import { BraveSegurosLogo, InstitutionalWatermark } from './BrandUI';
 
@@ -57,8 +57,10 @@ export const GlobalShell: React.FC<{
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [mfaToggle, setMfaToggle] = useState(user.mfaEnabled);
-  const [mfaSetupCode, setMfaSetupCode] = useState('');
+  const [mfaSetup, setMfaSetup] = useState<{ secret: string; qrDataUrl: string } | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [currentPwd, setCurrentPwd] = useState('');
   const [prefs, setPrefs] = useState(
     user.notificationPrefs || {
       inApp: true,
@@ -141,22 +143,49 @@ export const GlobalShell: React.FC<{
   const handleSavePrefs = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await apiFetch<{ ok: boolean; mfaSetupCode?: string }>('/api/auth/preferences', {
+      const res = await apiFetch<{ ok: boolean; token?: string }>('/api/auth/preferences', {
         method: 'PATCH',
         body: JSON.stringify({
-          mfaEnabled: mfaToggle,
           notificationPrefs: prefs,
           newPassword: newPwd.trim() || undefined,
+          currentPassword: currentPwd || undefined,
         }),
       });
-      if (res.mfaSetupCode) {
-        setMfaSetupCode(res.mfaSetupCode);
-      }
+      if (res.token) setAuthToken(res.token);
       setNewPwd('');
+      setCurrentPwd('');
       await onRefreshUser();
       onNotify('success', 'Preferências actualizadas', 'Configurações pessoais guardadas com segurança.');
     } catch (err: any) {
       onNotify('error', 'Erro ao guardar preferências', err.message);
+    }
+  };
+
+  const startMfaSetup = async () => {
+    setMfaBusy(true);
+    try {
+      const res = await apiFetch<{ secret: string; qrDataUrl: string }>('/api/auth/mfa/setup', { method: 'POST' });
+      setMfaSetup(res);
+      setMfaCode('');
+    } catch (err: any) {
+      onNotify('error', 'Erro MFA', err.message);
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const confirmMfa = async (action: 'confirm' | 'disable') => {
+    setMfaBusy(true);
+    try {
+      await apiFetch(`/api/auth/mfa/${action}`, { method: 'POST', body: JSON.stringify({ code: mfaCode }) });
+      setMfaSetup(null);
+      setMfaCode('');
+      await onRefreshUser();
+      onNotify('success', action === 'confirm' ? 'MFA activado' : 'MFA desactivado', 'Configuração de segurança actualizada.');
+    } catch (err: any) {
+      onNotify('error', 'Erro MFA', err.message);
+    } finally {
+      setMfaBusy(false);
     }
   };
 
@@ -486,42 +515,62 @@ export const GlobalShell: React.FC<{
                 ))}
               </div>
 
-              <div className="pt-3 border-t border-slate-200">
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-bold text-slate-800">
-                      Autenticação Multifactor (MFA)
-                    </p>
+                    <p className="text-xs font-bold text-slate-800">Autenticação Multifactor (MFA · TOTP)</p>
                     <p className="text-[11px] text-slate-500">
-                      Exige código de 6 dígitos no início de sessão por palavra-passe.
+                      Estado: <strong>{user.mfaEnabled ? 'Activo' : 'Inactivo'}</strong> · Microsoft/Google Authenticator, Authy.
                     </p>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={mfaToggle}
-                    onChange={(e) => setMfaToggle(e.target.checked)}
-                    className="w-4 h-4"
-                  />
-                </label>
-
-                {mfaSetupCode && (
-                  <div className="mt-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                    MFA activado. Código de validação actual:{' '}
-                    <strong className="font-mono">{mfaSetupCode}</strong>
+                  {!user.mfaEnabled && !mfaSetup && (
+                    <button type="button" disabled={mfaBusy} onClick={startMfaSetup}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 text-[11px] font-semibold">
+                      Configurar
+                    </button>
+                  )}
+                </div>
+                {mfaSetup && (
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+                    <p>1. Leia o código QR com a aplicação autenticadora (ou introduza a chave manualmente).</p>
+                    <img src={mfaSetup.qrDataUrl} alt="Código QR MFA" className="w-40 h-40 bg-white rounded" />
+                    <p className="font-mono break-all select-all">{mfaSetup.secret}</p>
+                    <p>2. Introduza o código de 6 dígitos gerado para confirmar.</p>
+                  </div>
+                )}
+                {(mfaSetup || user.mfaEnabled) && (
+                  <div className="flex gap-2">
+                    <input inputMode="numeric" maxLength={6} value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="000000" className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono" />
+                    <button type="button" disabled={mfaBusy || mfaCode.length !== 6}
+                      onClick={() => confirmMfa(mfaSetup ? 'confirm' : 'disable')}
+                      className="px-3 py-2 rounded-lg bg-slate-900 text-white text-[11px] font-semibold disabled:opacity-50">
+                      {mfaSetup ? 'Activar MFA' : 'Desactivar MFA'}
+                    </button>
                   </div>
                 )}
               </div>
 
-              <div>
+              <div className="space-y-2">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Definir / Alterar Palavra-Passe Local (opcional)
                 </label>
                 <input
                   type="password"
+                  autoComplete="current-password"
+                  value={currentPwd}
+                  onChange={(e) => setCurrentPwd(e.target.value)}
+                  placeholder="Palavra-passe actual (se já definida)"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                />
+                <input
+                  type="password"
+                  autoComplete="new-password"
                   value={newPwd}
                   onChange={(e) => setNewPwd(e.target.value)}
-                  placeholder="Mínimo 8 caracteres para alterar"
-                  minLength={8}
+                  placeholder="Nova: mín. 10 caracteres, maiúsc./minúsc./números/símbolos"
+                  minLength={10}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
                 />
               </div>

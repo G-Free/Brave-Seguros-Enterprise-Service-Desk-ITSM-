@@ -6,14 +6,21 @@ import { eq, sql } from 'drizzle-orm';
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : EPHEMERAL_SESSION_SECRET;
+  const configured = process.env.SESSION_SECRET;
+  if (configured && configured.length >= 32) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    // Serverless/multi-instance: an ephemeral secret would silently invalidate sessions
+    // between instances and makes tokens unverifiable after cold starts. Fail closed.
+    throw new Error('SESSION_SECRET (>= 32 caracteres) é obrigatório em produção.');
+  }
+  return EPHEMERAL_SESSION_SECRET;
 }
+
+const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64, SCRYPT_PARAMS).toString('hex');
   return `${salt}:${derived}`;
 }
 
@@ -22,9 +29,21 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
   const keyBuf = Buffer.from(keyHex, 'hex');
-  const derivedBuf = crypto.scryptSync(password, salt, 64);
+  const derivedBuf = crypto.scryptSync(password, salt, 64, SCRYPT_PARAMS);
   if (keyBuf.length !== derivedBuf.length) return false;
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
+}
+
+/** Password policy aligned with the seeded `passwordMinLength: 10` security setting. */
+export function validatePasswordPolicy(password: string | undefined | null): string | null {
+  const pwd = String(password || '');
+  if (pwd.length < 10) return 'A palavra-passe deve ter pelo menos 10 caracteres.';
+  if (pwd.length > 128) return 'A palavra-passe excede 128 caracteres.';
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(pwd)).length;
+  if (classes < 3) {
+    return 'A palavra-passe deve combinar pelo menos 3 de: minúsculas, maiúsculas, números e símbolos.';
+  }
+  return null;
 }
 
 export interface SessionPayload {
@@ -33,6 +52,8 @@ export interface SessionPayload {
   email: string;
   exp: number;
   mfaVerified: boolean;
+  /** Must match users.token_version; incremented on logout, password change, block. */
+  ver?: number;
 }
 
 export function signSessionToken(payload: SessionPayload): string {
@@ -71,27 +92,124 @@ export function verifySessionToken(token: string): SessionPayload | null {
   }
 }
 
-export function verifyTotpLikeCode(secret: string | null | undefined, code: string): boolean {
-  // Deterministic 6-digit TOTP-compatible check (current or previous 30s window) plus fallback recovery window
-  const cleanCode = code.trim();
-  if (!/^\d{6}$/.test(cleanCode)) return false;
-  if (!secret) return false;
-  const nowStep = Math.floor(Date.now() / 30000);
-  for (const offset of [0, -1, 1]) {
-    const h = crypto
-      .createHmac('sha1', secret)
-      .update(String(nowStep + offset))
-      .digest('hex');
-    const numeric = (parseInt(h.slice(0, 8), 16) % 1000000).toString().padStart(6, '0');
-    if (numeric === cleanCode) return true;
+// ---------------------------------------------------------------------------
+// RFC 6238 TOTP (compatible with Microsoft/Google Authenticator, Authy, 1Password)
+// ---------------------------------------------------------------------------
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export function generateTotpSecret(bytes = 20): string {
+  const buf = crypto.randomBytes(bytes);
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of buf) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
   }
-  return false;
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
 }
 
+function base32Decode(input: string): Buffer | null {
+  const clean = input.replace(/=+$/, '').replace(/\s+/g, '').toUpperCase();
+  if (!clean || /[^A-Z2-7]/.test(clean)) return null;
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of clean) {
+    value = (value << 5) | B32.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+function hotp(key: Buffer, counter: number): string {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(counter));
+  const h = crypto.createHmac('sha1', key).update(msg).digest();
+  const offset = h[h.length - 1] & 0x0f;
+  const bin =
+    ((h[offset] & 0x7f) << 24) | (h[offset + 1] << 16) | (h[offset + 2] << 8) | h[offset + 3];
+  return (bin % 1_000_000).toString().padStart(6, '0');
+}
+
+export function generateTotpCode(secret: string, atMs = Date.now()): string {
+  const key = base32Decode(secret);
+  if (!key) throw new Error('Segredo TOTP inválido.');
+  return hotp(key, Math.floor(atMs / 30000));
+}
+
+export function verifyTotpLikeCode(secret: string | null | undefined, code: string): boolean {
+  const cleanCode = String(code || '').trim();
+  if (!/^\d{6}$/.test(cleanCode) || !secret) return false;
+  const key = base32Decode(secret);
+  if (!key) return false;
+  const step = Math.floor(Date.now() / 30000);
+  let ok = false;
+  for (const offset of [-1, 0, 1]) {
+    const candidate = Buffer.from(hotp(key, step + offset));
+    if (crypto.timingSafeEqual(candidate, Buffer.from(cleanCode))) ok = true;
+  }
+  return ok;
+}
+
+export function buildOtpAuthUri(secret: string, accountEmail: string, issuer = 'Brave Seguros ITSM'): string {
+  const label = encodeURIComponent(`${issuer}:${accountEmail}`);
+  return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+}
+
+/** @deprecated kept for test compatibility — equals generateTotpCode. */
 export function generateCurrentMfaPreviewCode(secret: string): string {
-  const nowStep = Math.floor(Date.now() / 30000);
-  const h = crypto.createHmac('sha1', secret).update(String(nowStep)).digest('hex');
-  return (parseInt(h.slice(0, 8), 16) % 1000000).toString().padStart(6, '0');
+  return generateTotpCode(secret);
+}
+
+// ---------------------------------------------------------------------------
+// Secret redaction for settings/config payloads returned to the browser
+// ---------------------------------------------------------------------------
+const SECRET_KEY_RE = /(password|secret|apikey|api_key|token|privatekey)/i;
+
+export function redactSecrets<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => redactSecrets(v)) as unknown as T;
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (SECRET_KEY_RE.test(k) && typeof v === 'string') {
+        out[k] = v ? '••••••••' : '';
+      } else {
+        out[k] = redactSecrets(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+// ---------------------------------------------------------------------------
+// Lightweight fixed-window rate limiter (per instance). For multi-region
+// production use Vercel Firewall rate-limit rules or a shared store (Upstash).
+// ---------------------------------------------------------------------------
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+export function rateLimitHit(key: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt < now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    if (rateBuckets.size > 5000) {
+      for (const [k, b] of rateBuckets) if (b.resetAt < now) rateBuckets.delete(k);
+    }
+    return false;
+  }
+  bucket.count += 1;
+  return bucket.count > limit;
 }
 
 // ITIL 4 Impact x Urgency Priority Matrix

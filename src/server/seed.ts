@@ -429,7 +429,7 @@ async function runSeed(): Promise<void> {
     .values([
       {
         uid: 'seed-carlos-geiger',
-        email: 'geiger.carlos15@gmail.com',
+        email: (process.env.INITIAL_ADMIN_EMAILS || 'geiger.carlos15@gmail.com').split(',')[0].trim().toLowerCase(),
         fullName: 'Carlos Geiger',
         roleId: roleByCode['super_admin'].id,
         departmentId: depTi.id,
@@ -450,8 +450,7 @@ async function runSeed(): Promise<void> {
         teamId: insertedTeams[2].id,
         jobTitle: 'Gestora de Service Desk & Operações',
         phone: '+244 923 410 112',
-        mfaEnabled: true,
-        mfaSecret: 'BRAVE_MFA_SOFIA_2026',
+        mfaEnabled: false,
         status: 'Activo',
         notificationPrefsJson: { inApp: true, email: true, teams: false, slaAlerts: true, approvals: true },
       },
@@ -488,8 +487,7 @@ async function runSeed(): Promise<void> {
         teamId: insertedTeams[4].id,
         jobTitle: 'Gestora de Segurança & Compliance',
         phone: '+244 923 410 144',
-        mfaEnabled: true,
-        mfaSecret: 'BRAVE_MFA_INES_2026',
+        mfaEnabled: false,
         status: 'Activo',
         notificationPrefsJson: { inApp: true, email: true, teams: true, slaAlerts: true, approvals: true },
       },

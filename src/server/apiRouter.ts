@@ -2,6 +2,8 @@ import { Router, Response } from 'express';
 import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import crypto from 'crypto';
 import net from 'net';
+import dns from 'dns/promises';
+import QRCode from 'qrcode';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
 import {
@@ -37,20 +39,23 @@ import {
   workflowExecutions,
   workflows,
 } from '../db/schema.ts';
-import { AuthRequest, requireAuth, requirePermission } from './authMiddleware.ts';
+import { AuthRequest, AuthenticatedUser, requireAuth, requirePermission, resolveBearerToken } from './authMiddleware.ts';
 import { ensureSeeded } from './seed.ts';
 import {
   calculatePriorityMatrix,
   computeSlaDeadlines,
   evaluateWorkflows,
-  generateCurrentMfaPreviewCode,
   hashPassword,
   hasPermission,
   recordAuditLog,
   signSessionToken,
   verifyPassword,
-  verifySessionToken,
   verifyTotpLikeCode,
+  validatePasswordPolicy,
+  generateTotpSecret,
+  buildOtpAuthUri,
+  redactSecrets,
+  rateLimitHit,
 } from './security.ts';
 
 export const apiRouter = Router();
@@ -104,6 +109,68 @@ function timingSafeSecretEqual(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+function isPrivateIp(ip: string): boolean {
+  const v = ip.toLowerCase();
+  if (net.isIPv4(v)) {
+    const [a, b] = v.split('.').map(Number);
+    return (
+      a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
+    );
+  }
+  if (net.isIPv6(v)) {
+    if (v === '::' || v === '::1') return true;
+    if (v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80')) return true;
+    const mapped = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPrivateIp(mapped[1]);
+  }
+  return false;
+}
+
+/** Resolves DNS and rejects destinations that point to private/link-local/metadata ranges. */
+async function assertPublicDestination(hostname: string): Promise<boolean> {
+  if (!isSafeExternalHost(hostname)) return false;
+  if (net.isIP(hostname)) return !isPrivateIp(hostname);
+  try {
+    const records = await dns.lookup(hostname, { all: true });
+    return records.length > 0 && records.every((r) => !isPrivateIp(r.address));
+  } catch {
+    return false;
+  }
+}
+
+function nextYearCode(prefix: string, seq: number): string {
+  return `${prefix}-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
+}
+
+function clientIp(req: { ip?: string; headers: Record<string, unknown> }): string {
+  return String(req.headers['x-real-ip'] || req.ip || 'unknown');
+}
+
+function canAccessTicket(user: AuthenticatedUser, t: { requesterId: number | null; assigneeId: number | null; departmentId: number | null }): boolean {
+  if (user.dataScope === 'all') return true;
+  if (user.dataScope === 'department') return t.departmentId === user.departmentId || t.requesterId === user.id || t.assigneeId === user.id;
+  return t.requesterId === user.id || t.assigneeId === user.id;
+}
+
+function isPrivilegedRole(role: { code: string; permissionsJson: Record<string, string[]> | null } | undefined): boolean {
+  if (!role) return false;
+  if (role.code === 'super_admin') return true;
+  const p = role.permissionsJson || {};
+  return Boolean(p['*']) || hasPermission(p, 'system-admin', 'admin') || hasPermission(p, 'user-access', 'admin');
+}
+
+async function issueSession(user: { id: number; uid: string; email: string; tokenVersion: number }, ttlHours: number) {
+  return signSessionToken({
+    userId: user.id,
+    uid: user.uid,
+    email: user.email,
+    exp: Date.now() + ttlHours * 3600 * 1000,
+    mfaVerified: true,
+    ver: user.tokenVersion ?? 0,
+  });
+}
+
 // ============================================================================
 // 1. PUBLIC AUTH & BOOTSTRAP STATUS
 // ============================================================================
@@ -142,9 +209,17 @@ apiRouter.get('/auth/status', async (_req, res) => {
 apiRouter.post('/auth/bootstrap-admin', async (req, res) => {
   try {
     await ensureSeeded();
-    const { email, password } = req.body as { email?: string; password?: string };
-    if (!email || !password || password.length < 8) {
-      return res.status(400).json({ error: 'Indique um email válido e palavra-passe com pelo menos 8 caracteres.' });
+    const { email, password, setupToken } = req.body as { email?: string; password?: string; setupToken?: string };
+    const expectedSetup = process.env.BOOTSTRAP_TOKEN || '';
+    if (process.env.NODE_ENV === 'production' && (!expectedSetup || !timingSafeSecretEqual(String(setupToken || ''), expectedSetup))) {
+      return res.status(403).json({ error: 'Código de instalação (BOOTSTRAP_TOKEN) inválido ou não configurado no servidor.' });
+    }
+    if (rateLimitHit(`bootstrap:${clientIp(req)}`, 5, 15 * 60000)) {
+      return res.status(429).json({ error: 'Demasiadas tentativas. Aguarde alguns minutos.' });
+    }
+    const policyErr = validatePasswordPolicy(password);
+    if (!email || !email.includes('@') || policyErr) {
+      return res.status(400).json({ error: policyErr || 'Indique um email válido.' });
     }
 
     const existingWithPwd = await db
@@ -160,8 +235,12 @@ apiRouter.post('/auth/bootstrap-admin', async (req, res) => {
 
     const normalizedEmail = email.trim().toLowerCase();
     const [target] = await db.select().from(users).where(eq(users.email, normalizedEmail));
-    const passwordHash = hashPassword(password);
+    const passwordHash = hashPassword(password!);
 
+    const [superRoleRow] = await db.select().from(roles).where(eq(roles.code, 'super_admin'));
+    if (target && target.roleId !== superRoleRow?.id) {
+      return res.status(403).json({ error: 'O bootstrap só pode ser aplicado à conta do Super Administrador.' });
+    }
     let adminUser = target;
     if (!adminUser) {
       const [superRole] = await db.select().from(roles).where(eq(roles.code, 'super_admin'));
@@ -175,7 +254,7 @@ apiRouter.post('/auth/bootstrap-admin', async (req, res) => {
           roleId: superRole.id,
           departmentId: firstDept?.id ?? null,
           jobTitle: 'Administrador Principal',
-          passwordHash,
+          passwordHash: hashPassword(password!),
           status: 'Activo',
           lastLoginAt: new Date(),
         })
@@ -190,13 +269,7 @@ apiRouter.post('/auth/bootstrap-admin', async (req, res) => {
       adminUser = updated[0];
     }
 
-    const token = signSessionToken({
-      userId: adminUser.id,
-      uid: adminUser.uid,
-      email: adminUser.email,
-      exp: Date.now() + 8 * 3600 * 1000,
-      mfaVerified: true,
-    });
+    const token = await issueSession(adminUser, 8);
 
     await recordAuditLog({
       actorId: adminUser.id,
@@ -229,11 +302,19 @@ apiRouter.post('/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Preencha o email institucional e a palavra-passe.' });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = String(email).trim().toLowerCase();
+    if (
+      rateLimitHit(`login-ip:${clientIp(req)}`, 30, 15 * 60000) ||
+      rateLimitHit(`login-acct:${normalizedEmail}`, 10, 15 * 60000)
+    ) {
+      return res.status(429).json({ error: 'Demasiadas tentativas de autenticação. Aguarde 15 minutos.' });
+    }
+    const GENERIC_FAIL = 'Credenciais inválidas.';
     const [user] = await db.select().from(users).where(eq(users.email, normalizedEmail));
 
     if (!user) {
-      return res.status(401).json({ error: 'Credenciais inválidas ou utilizador não registado.' });
+      verifyPassword(String(password), 'aa:' + '00'.repeat(64)); // equalise timing
+      return res.status(401).json({ error: GENERIC_FAIL });
     }
 
     if (user.status !== 'Activo') {
@@ -250,12 +331,10 @@ apiRouter.post('/auth/login', async (req, res) => {
     }
 
     if (!user.passwordHash) {
-      return res.status(401).json({
-        error: 'Esta conta utiliza SSO Google Corporativo ou ainda não definiu palavra-passe local.',
-      });
+      return res.status(401).json({ error: GENERIC_FAIL });
     }
 
-    const validPwd = verifyPassword(password, user.passwordHash);
+    const validPwd = verifyPassword(String(password), user.passwordHash);
     if (!validPwd) {
       const nextAttempts = user.failedLoginAttempts + 1;
       const shouldLock = nextAttempts >= 5;
@@ -278,9 +357,7 @@ apiRouter.post('/auth/login', async (req, res) => {
       });
 
       return res.status(401).json({
-        error: shouldLock
-          ? 'Limite de 5 tentativas excedido. Conta bloqueada por 15 minutos.'
-          : `Palavra-passe incorrecta. Tentativa ${nextAttempts} de 5.`,
+        error: shouldLock ? 'Limite de tentativas excedido. Conta bloqueada por 15 minutos.' : GENERIC_FAIL,
       });
     }
 
@@ -303,13 +380,7 @@ apiRouter.post('/auth/login', async (req, res) => {
       .where(eq(users.id, user.id));
 
     const ttlHours = remember ? 72 : 8;
-    const token = signSessionToken({
-      userId: user.id,
-      uid: user.uid,
-      email: user.email,
-      exp: Date.now() + ttlHours * 3600 * 1000,
-      mfaVerified: true,
-    });
+    const token = await issueSession(user, ttlHours);
 
     const [roleRow] = await db.select().from(roles).where(eq(roles.id, user.roleId));
     await recordAuditLog({
@@ -347,13 +418,7 @@ apiRouter.post('/auth/demo-login', async (req, res) => {
       return res.status(403).json({ error: `Perfil "${target.fullName}" encontra-se ${target.status}.` });
     }
 
-    const token = signSessionToken({
-      userId: target.id,
-      uid: target.uid,
-      email: target.email,
-      exp: Date.now() + 8 * 3600 * 1000,
-      mfaVerified: true,
-    });
+    const token = await issueSession(target, 8);
 
     const [roleRow] = await db.select().from(roles).where(eq(roles.id, target.roleId));
     await recordAuditLog({
@@ -405,6 +470,8 @@ apiRouter.get('/auth/me', requireAuth, async (req: AuthRequest, res) => {
 
 apiRouter.post('/auth/logout', requireAuth, async (req: AuthRequest, res) => {
   const user = req.authUser!;
+  // Revoke every local session token of this user (server-side logout)
+  await db.update(users).set({ tokenVersion: sql`${users.tokenVersion} + 1` }).where(eq(users.id, user.id));
   await recordAuditLog({
     actorId: user.id,
     actorEmail: user.email,
@@ -419,30 +486,35 @@ apiRouter.post('/auth/logout', requireAuth, async (req: AuthRequest, res) => {
 apiRouter.patch('/auth/preferences', requireAuth, async (req: AuthRequest, res) => {
   try {
     const user = req.authUser!;
-    const { mfaEnabled, notificationPrefs, newPassword } = req.body as {
-      mfaEnabled?: boolean;
+    const { notificationPrefs, newPassword, currentPassword } = req.body as {
       notificationPrefs?: AuthenticatedPrefs;
       newPassword?: string;
+      currentPassword?: string;
     };
 
     const updates: Record<string, unknown> = {};
-    let mfaSetupCode: string | undefined;
+    let newToken: string | undefined;
 
-    if (typeof mfaEnabled === 'boolean') {
-      updates.mfaEnabled = mfaEnabled;
-      if (mfaEnabled) {
-        const secret = `BRAVE_${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
-        updates.mfaSecret = secret;
-        mfaSetupCode = generateCurrentMfaPreviewCode(secret);
+    if (notificationPrefs && typeof notificationPrefs === 'object') {
+      updates.notificationPrefsJson = {
+        inApp: Boolean(notificationPrefs.inApp),
+        email: Boolean(notificationPrefs.email),
+        teams: Boolean(notificationPrefs.teams),
+        slaAlerts: Boolean(notificationPrefs.slaAlerts),
+        approvals: Boolean(notificationPrefs.approvals),
+      };
+    }
+
+    if (newPassword && newPassword.trim()) {
+      const [row] = await db.select().from(users).where(eq(users.id, user.id));
+      if (row.passwordHash && !verifyPassword(String(currentPassword || ''), row.passwordHash)) {
+        return res.status(400).json({ error: 'A palavra-passe actual está incorrecta.' });
       }
-    }
-
-    if (notificationPrefs) {
-      updates.notificationPrefsJson = notificationPrefs;
-    }
-
-    if (newPassword && newPassword.trim().length >= 8) {
+      const policyErr = validatePasswordPolicy(newPassword.trim());
+      if (policyErr) return res.status(400).json({ error: policyErr });
       updates.passwordHash = hashPassword(newPassword.trim());
+      updates.tokenVersion = (row.tokenVersion ?? 0) + 1; // revoke other sessions
+      newToken = await issueSession({ ...row, tokenVersion: (row.tokenVersion ?? 0) + 1 }, 8);
     }
 
     if (Object.keys(updates).length > 0) {
@@ -451,17 +523,55 @@ apiRouter.patch('/auth/preferences', requireAuth, async (req: AuthRequest, res) 
         actorId: user.id,
         actorEmail: user.email,
         actorRole: user.roleName,
-        operation: 'UPDATE_PROFILE',
+        operation: updates.passwordHash ? 'PASSWORD_CHANGE' : 'UPDATE_PROFILE',
         entityType: 'User',
         entityId: String(user.id),
       });
     }
 
-    res.json({ ok: true, mfaSetupCode });
+    res.json({ ok: true, token: newToken });
   } catch (err) {
     console.error('Preferences error:', err);
     res.status(500).json({ error: 'Erro ao actualizar preferências pessoais.' });
   }
+});
+
+// MFA enrolment (RFC 6238 TOTP): setup → confirm with a valid code → enabled.
+apiRouter.post('/auth/mfa/setup', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const user = req.authUser!;
+    if (user.mfaEnabled) return res.status(409).json({ error: 'MFA já está activo. Desactive-o primeiro.' });
+    const secret = generateTotpSecret();
+    await db.update(users).set({ mfaSecret: secret, mfaEnabled: false }).where(eq(users.id, user.id));
+    const otpauthUri = buildOtpAuthUri(secret, user.email);
+    const qrDataUrl = await QRCode.toDataURL(otpauthUri, { margin: 1, width: 220 });
+    res.json({ secret, otpauthUri, qrDataUrl });
+  } catch (err) {
+    console.error('MFA setup error:', err);
+    res.status(500).json({ error: 'Erro ao iniciar configuração MFA.' });
+  }
+});
+
+apiRouter.post('/auth/mfa/confirm', requireAuth, async (req: AuthRequest, res) => {
+  const user = req.authUser!;
+  const [row] = await db.select().from(users).where(eq(users.id, user.id));
+  if (!row?.mfaSecret || !verifyTotpLikeCode(row.mfaSecret, String(req.body?.code || ''))) {
+    return res.status(400).json({ error: 'Código inválido. Verifique a hora do dispositivo e tente novamente.' });
+  }
+  await db.update(users).set({ mfaEnabled: true }).where(eq(users.id, user.id));
+  await recordAuditLog({ actorId: user.id, actorEmail: user.email, actorRole: user.roleName, operation: 'MFA_ENABLED', entityType: 'User', entityId: String(user.id) });
+  res.json({ ok: true });
+});
+
+apiRouter.post('/auth/mfa/disable', requireAuth, async (req: AuthRequest, res) => {
+  const user = req.authUser!;
+  const [row] = await db.select().from(users).where(eq(users.id, user.id));
+  if (row?.mfaEnabled && !verifyTotpLikeCode(row.mfaSecret, String(req.body?.code || ''))) {
+    return res.status(400).json({ error: 'Código MFA inválido.' });
+  }
+  await db.update(users).set({ mfaEnabled: false, mfaSecret: null }).where(eq(users.id, user.id));
+  await recordAuditLog({ actorId: user.id, actorEmail: user.email, actorRole: user.roleName, operation: 'MFA_DISABLED', entityType: 'User', entityId: String(user.id) });
+  res.json({ ok: true });
 });
 
 type AuthenticatedPrefs = {
@@ -518,7 +628,7 @@ apiRouter.get('/hub/summary', requireAuth, async (req: AuthRequest, res: Respons
       db.select().from(projects),
       db.select().from(auditLogs).limit(100),
       db.select().from(integrations),
-      db.select().from(notifications).where(eq(notifications.isRead, false)),
+      db.select().from(notifications).where(and(eq(notifications.isRead, false), notificationScope(user))),
     ]);
 
     const scopedTickets =
@@ -738,7 +848,7 @@ apiRouter.post('/tickets', requireAuth, requirePermission('service-desk', 'creat
     const sla = await computeSlaDeadlines(priority);
 
     const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(tickets);
-    const ticketNumber = `TKT-2026-${String(total + 1).padStart(4, '0')}`;
+    const ticketNumber = nextYearCode('TKT', total + 1);
 
     const created = await db.transaction(async (tx) => {
       const [inserted] = await tx
@@ -812,9 +922,9 @@ apiRouter.get('/tickets/:id/dossier', requireAuth, requirePermission('service-de
     if (!id) return res.status(400).json({ error: 'ID inválido.' });
 
     const [ticket] = await db.select().from(tickets).where(eq(tickets.id, id));
-    if (!ticket) return res.status(404).json({ error: 'Ticket não encontrado.' });
+    if (!ticket || !canAccessTicket(req.authUser!, ticket)) return res.status(404).json({ error: 'Ticket não encontrado.' });
 
-    const [comments, history, slaEv, kbSuggestions] = await Promise.all([
+    const [allComments, history, slaEv, kbSuggestions] = await Promise.all([
       db.select().from(ticketComments).where(eq(ticketComments.ticketId, id)).orderBy(desc(ticketComments.createdAt)),
       db.select().from(ticketHistory).where(eq(ticketHistory.ticketId, id)).orderBy(desc(ticketHistory.createdAt)),
       db.select().from(slaEvents).where(eq(slaEvents.ticketId, id)).orderBy(desc(slaEvents.triggeredAt)),
@@ -825,6 +935,8 @@ apiRouter.get('/tickets/:id/dossier', requireAuth, requirePermission('service-de
       .filter((k) => k.category === ticket.category || k.tags.toLowerCase().includes(ticket.subcategory.toLowerCase()))
       .slice(0, 3);
 
+    const canSeeInternal = req.authUser!.dataScope !== 'own' || ticket.assigneeId === req.authUser!.id;
+    const comments = canSeeInternal ? allComments : allComments.filter((c) => !c.isInternal);
     res.json({ ticket, comments, history, slaEvents: slaEv, suggestedArticles: matchedKb });
   } catch (err) {
     console.error('Ticket dossier error:', err);
@@ -838,7 +950,7 @@ apiRouter.patch('/tickets/:id', requireAuth, requirePermission('service-desk', '
     if (!id) return res.status(400).json({ error: 'ID inválido.' });
 
     const [existing] = await db.select().from(tickets).where(eq(tickets.id, id));
-    if (!existing) return res.status(404).json({ error: 'Ticket não encontrado.' });
+    if (!existing || !canAccessTicket(req.authUser!, existing)) return res.status(404).json({ error: 'Ticket não encontrado.' });
 
     const user = req.authUser!;
     const body = req.body;
@@ -935,14 +1047,16 @@ apiRouter.post('/tickets/:id/comments', requireAuth, requirePermission('service-
       return res.status(400).json({ error: 'Escreva uma mensagem ou nota.' });
     }
     const user = req.authUser!;
+    const [tkt] = await db.select().from(tickets).where(eq(tickets.id, id));
+    if (!tkt || !canAccessTicket(user, tkt)) return res.status(404).json({ error: 'Ticket não encontrado.' });
     const [comment] = await db
       .insert(ticketComments)
       .values({
         ticketId: id,
         authorId: user.id,
         authorName: user.fullName,
-        body: String(body).trim(),
-        isInternal: Boolean(isInternal),
+        body: String(body).trim().slice(0, 10000),
+        isInternal: user.dataScope === 'own' && tkt.assigneeId !== user.id ? false : Boolean(isInternal),
         attachmentName: attachmentName || null,
         attachmentSize: attachmentSize || null,
       })
@@ -960,6 +1074,8 @@ apiRouter.delete('/tickets/:id', requireAuth, requirePermission('service-desk', 
     const id = parseId(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID inválido.' });
     const user = req.authUser!;
+    const [toArchive] = await db.select().from(tickets).where(eq(tickets.id, id));
+    if (!toArchive || !canAccessTicket(user, toArchive)) return res.status(404).json({ error: 'Ticket não encontrado.' });
     // Controlled archival rather than physical delete for audit retention
     const [archived] = await db
       .update(tickets)
@@ -1001,7 +1117,7 @@ apiRouter.post('/incidents', requireAuth, requirePermission('incident-management
     }
     const user = req.authUser!;
     const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(incidents);
-    const incidentCode = `INC-2026-${String(total + 15).padStart(3, '0')}`;
+    const incidentCode = `INC-${new Date().getFullYear()}-${String(total + 15).padStart(3, '0')}`;
     const isMajor = Boolean(body.isMajor);
 
     const [created] = await db
@@ -1015,7 +1131,7 @@ apiRouter.post('/incidents', requireAuth, requirePermission('incident-management
         severity: body.severity || 'Alta',
         impactAnalysis: body.impactAnalysis || '',
         isMajor,
-        warRoomCode: isMajor ? `WAR-2026-${String(total + 15).padStart(3, '0')}` : '',
+        warRoomCode: isMajor ? `WAR-${new Date().getFullYear()}-${String(total + 15).padStart(3, '0')}` : '',
         commanderName: body.commanderName || user.fullName,
         teamsInvolved: body.teamsInvolved || 'Service Desk N1, Engenharia N3',
         timelineJson: [
@@ -1115,7 +1231,7 @@ apiRouter.post('/problems', requireAuth, requirePermission('problem-management',
     const body = req.body;
     if (!body.title || !body.description) return res.status(400).json({ error: 'Título e descrição obrigatórios.' });
     const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(problems);
-    const problemCode = `PRB-2026-${String(total + 1).padStart(3, '0')}`;
+    const problemCode = `PRB-${new Date().getFullYear()}-${String(total + 1).padStart(3, '0')}`;
 
     const [created] = await db
       .insert(problems)
@@ -1210,7 +1326,7 @@ apiRouter.post('/changes', requireAuth, requirePermission('change-management', '
       return res.status(400).json({ error: 'Título, plano de implementação e plano de rollback são obrigatórios.' });
     }
     const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(changes);
-    const rfcCode = `RFC-2026-${String(total + 21).padStart(3, '0')}`;
+    const rfcCode = `RFC-${new Date().getFullYear()}-${String(total + 21).padStart(3, '0')}`;
 
     const existingChanges = await db.select().from(changes);
     const conflictDetected = existingChanges.some(
@@ -1342,7 +1458,7 @@ apiRouter.post('/service-requests', requireAuth, requirePermission('service-requ
     if (!body.requestType) return res.status(400).json({ error: 'Tipo de pedido é obrigatório.' });
 
     const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(serviceRequests);
-    const requestCode = `REQ-2026-${String(total + 103).padStart(4, '0')}`;
+    const requestCode = nextYearCode('REQ', total + 103);
 
     const targetDeptId = body.targetDepartmentId ? Number(body.targetDepartmentId) : user.departmentId;
     const targetUserId = body.targetUserId ? Number(body.targetUserId) : null;
@@ -1983,6 +2099,15 @@ apiRouter.post('/users', requireAuth, requirePermission('user-access', 'create')
     if (!body.email || !body.fullName || !body.roleId) {
       return res.status(400).json({ error: 'Nome, email e perfil RBAC são obrigatórios.' });
     }
+    const [targetRole] = await db.select().from(roles).where(eq(roles.id, Number(body.roleId)));
+    if (!targetRole) return res.status(400).json({ error: 'Perfil RBAC inexistente.' });
+    if (isPrivilegedRole(targetRole) && req.authUser!.roleCode !== 'super_admin') {
+      return res.status(403).json({ error: 'Apenas o Super Administrador pode atribuir perfis privilegiados.' });
+    }
+    if (body.initialPassword) {
+      const pErr = validatePasswordPolicy(body.initialPassword);
+      if (pErr) return res.status(400).json({ error: pErr });
+    }
     const [created] = await db
       .insert(users)
       .values({
@@ -2007,7 +2132,8 @@ apiRouter.post('/users', requireAuth, requirePermission('user-access', 'create')
       entityType: 'User',
       entityId: created.email,
     });
-    res.status(201).json(created);
+    const { passwordHash: _ph, mfaSecret: _ms, ...safeCreated } = created;
+    res.status(201).json(safeCreated);
   } catch (err) {
     console.error('POST user error:', err);
     res.status(500).json({ error: 'Erro ao criar utilizador.' });
@@ -2022,9 +2148,22 @@ apiRouter.patch('/users/:id', requireAuth, requirePermission('user-access', 'edi
     if (!existing) return res.status(404).json({ error: 'Utilizador não encontrado.' });
 
     const body = req.body;
+    const actor = req.authUser!;
+    const [currentRole] = await db.select().from(roles).where(eq(roles.id, existing.roleId));
+    const [nextRole] = body.roleId ? await db.select().from(roles).where(eq(roles.id, Number(body.roleId))) : [currentRole];
+    if (!nextRole) return res.status(400).json({ error: 'Perfil RBAC inexistente.' });
+    if (actor.roleCode !== 'super_admin' && (isPrivilegedRole(currentRole) || isPrivilegedRole(nextRole))) {
+      return res.status(403).json({ error: 'Apenas o Super Administrador pode alterar contas ou perfis privilegiados.' });
+    }
+    if (existing.id === actor.id && (body.status && body.status !== 'Activo' || (body.roleId && Number(body.roleId) !== existing.roleId))) {
+      return res.status(400).json({ error: 'Não pode alterar o seu próprio perfil ou estado (evita perda de acesso).' });
+    }
+    const statusChanged = body.status && body.status !== existing.status;
+    const roleChanged = body.roleId && Number(body.roleId) !== existing.roleId;
     const [updated] = await db
       .update(users)
       .set({
+        tokenVersion: statusChanged || roleChanged ? existing.tokenVersion + 1 : existing.tokenVersion,
         roleId: body.roleId ? Number(body.roleId) : existing.roleId,
         departmentId: body.departmentId !== undefined ? Number(body.departmentId) : existing.departmentId,
         status: body.status ?? existing.status,
@@ -2046,7 +2185,8 @@ apiRouter.patch('/users/:id', requireAuth, requirePermission('user-access', 'edi
       newValue: { status: updated.status, roleId: updated.roleId },
     });
 
-    res.json(updated);
+    const { passwordHash: _ph2, mfaSecret: _ms2, ...safeUpdated } = updated;
+    res.json(safeUpdated);
   } catch (err) {
     console.error('PATCH user error:', err);
     res.status(500).json({ error: 'Erro ao actualizar utilizador.' });
@@ -2056,6 +2196,18 @@ apiRouter.patch('/users/:id', requireAuth, requirePermission('user-access', 'edi
 apiRouter.post('/roles', requireAuth, requirePermission('system-admin', 'admin'), async (req: AuthRequest, res) => {
   try {
     const { name, code, description, dataScope, permissionsJson } = req.body;
+    if (!name || typeof name !== 'string') return res.status(400).json({ error: 'Nome do perfil é obrigatório.' });
+    if (permissionsJson && (typeof permissionsJson !== 'object' || Array.isArray(permissionsJson) ||
+        Object.values(permissionsJson).some((v) => !Array.isArray(v) || v.some((op) => typeof op !== 'string')))) {
+      return res.status(400).json({ error: 'permissionsJson deve ser { módulo: [operações] }.' });
+    }
+    if (permissionsJson?.['*'] && req.authUser!.roleCode !== 'super_admin') {
+      return res.status(403).json({ error: 'Apenas o Super Administrador pode criar perfis com permissões globais.' });
+    }
+    if (code === 'super_admin') return res.status(400).json({ error: 'Código reservado.' });
+    if (dataScope && !['own', 'department', 'all'].includes(dataScope)) {
+      return res.status(400).json({ error: 'dataScope inválido.' });
+    }
     const [created] = await db
       .insert(roles)
       .values({
@@ -2177,7 +2329,7 @@ apiRouter.post('/contracts', requireAuth, requirePermission('contracts-vendors',
     const [created] = await db
       .insert(contracts)
       .values({
-        contractCode: `CTR-2026-${String(total + 10).padStart(3, '0')}`,
+        contractCode: `CTR-${new Date().getFullYear()}-${String(total + 10).padStart(3, '0')}`,
         vendorId: Number(body.vendorId),
         title: body.title,
         servicesCovered: body.servicesCovered || '',
@@ -2235,7 +2387,7 @@ apiRouter.post('/financial', requireAuth, requirePermission('it-financial', 'cre
     const [created] = await db
       .insert(financialRecords)
       .values({
-        refCode: `FIN-2026-${String(total + 10).padStart(3, '0')}`,
+        refCode: `FIN-${new Date().getFullYear()}-${String(total + 10).padStart(3, '0')}`,
         recordType: body.recordType || 'OPEX',
         category: body.category || 'Licenciamento',
         description: body.description,
@@ -2360,7 +2512,7 @@ apiRouter.post('/projects', requireAuth, requirePermission('projects-tasks', 'cr
     const [created] = await db
       .insert(projects)
       .values({
-        projectCode: `PRJ-2026-${String(total + 10).padStart(2, '0')}`,
+        projectCode: `PRJ-${new Date().getFullYear()}-${String(total + 10).padStart(2, '0')}`,
         name: body.name,
         objective: body.objective || '',
         managerName: body.managerName || req.authUser!.fullName,
@@ -2556,7 +2708,7 @@ apiRouter.get('/admin/overview', requireAuth, requirePermission('system-admin', 
     db.select().from(roles),
   ]);
   res.json({
-    settings,
+    settings: redactSecrets(settings),
     workflows: wfRows,
     workflowExecutions: wfExecs,
     integrations: integRows,
@@ -2571,6 +2723,9 @@ apiRouter.patch('/admin/settings/:key', requireAuth, requirePermission('system-a
   try {
     const key = String(req.params.key);
     const { value, category } = req.body;
+    if (['external_servicedesk_config', 'email_gateway_config'].includes(key)) {
+      return res.status(400).json({ error: 'Use o Módulo 19 (Integrações) para alterar esta configuração.' });
+    }
     const [existing] = await db.select().from(systemSettings).where(eq(systemSettings.settingKey, key));
     const [saved] = await db
       .insert(systemSettings)
@@ -2700,11 +2855,11 @@ apiRouter.get('/admin/backup', requireAuth, requirePermission('system-admin', 'e
   res.json({
     exportedAt: new Date().toISOString(),
     exportedBy: req.authUser!.email,
-    settings,
+    settings: redactSecrets(settings),
     workflows: wfRows,
     roles: roleRows,
     slaPolicies: slaRows,
-    integrations: integRows,
+    integrations: redactSecrets(integRows),
   });
 });
 
@@ -2712,24 +2867,38 @@ apiRouter.get('/admin/backup', requireAuth, requirePermission('system-admin', 'e
 // 22. NOTIFICATIONS
 // ============================================================================
 
+// Personal notifications + broadcast (userId NULL) notifications visible to operators only.
+function notificationScope(user: AuthenticatedUser) {
+  const seesBroadcast = user.dataScope !== 'own';
+  return seesBroadcast
+    ? or(eq(notifications.userId, user.id), sql`${notifications.userId} IS NULL`)
+    : eq(notifications.userId, user.id);
+}
+
 apiRouter.get('/notifications', requireAuth, async (req: AuthRequest, res) => {
   const rows = await db
     .select()
     .from(notifications)
+    .where(notificationScope(req.authUser!))
     .orderBy(desc(notifications.createdAt))
     .limit(30);
   res.json(rows);
 });
 
-apiRouter.patch('/notifications/:id/read', requireAuth, async (req, res) => {
+apiRouter.patch('/notifications/:id/read', requireAuth, async (req: AuthRequest, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'ID inválido.' });
-  const [updated] = await db.update(notifications).set({ isRead: true }).where(eq(notifications.id, id)).returning();
+  const [updated] = await db
+    .update(notifications)
+    .set({ isRead: true })
+    .where(and(eq(notifications.id, id), notificationScope(req.authUser!)))
+    .returning();
+  if (!updated) return res.status(404).json({ error: 'Notificação não encontrada.' });
   res.json(updated);
 });
 
-apiRouter.post('/notifications/read-all', requireAuth, async (_req, res) => {
-  await db.update(notifications).set({ isRead: true });
+apiRouter.post('/notifications/read-all', requireAuth, async (req: AuthRequest, res) => {
+  await db.update(notifications).set({ isRead: true }).where(notificationScope(req.authUser!));
   res.json({ ok: true });
 });
 
@@ -2786,27 +2955,19 @@ async function verifyInboundCallerOrSecret(
   providedSecretHeader: string | undefined,
   expectedStoredSecret: string
 ): Promise<{ authorized: boolean; actorEmail: string; actorRole: string; actorId: number | null }> {
+  const denied = { authorized: false, actorEmail: '', actorRole: '', actorId: null };
   if (expectedStoredSecret && providedSecretHeader && timingSafeSecretEqual(providedSecretHeader, expectedStoredSecret)) {
     return { authorized: true, actorEmail: 'gateway-externo@braveseguros.co.ao', actorRole: 'Integração Externa', actorId: null };
   }
+  // Admin-simulated calls: must be an ACTIVE directory user with integration rights.
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice('Bearer '.length).trim();
-    if (token.startsWith('bs_')) {
-      const payload = verifySessionToken(token);
-      if (payload) {
-        return { authorized: true, actorEmail: payload.email, actorRole: 'Sessão Autenticada', actorId: payload.userId };
-      }
-    } else if (token) {
-      try {
-        const decoded = await adminAuth.verifyIdToken(token);
-        return { authorized: true, actorEmail: decoded.email || 'sso@braveseguros.co.ao', actorRole: 'SSO Autenticado', actorId: null };
-      } catch {
-        // invalid token
-      }
+    const u = await resolveBearerToken(authHeader.slice(7).trim()).catch(() => null);
+    if (u && u.status === 'Activo' && (u.roleCode === 'super_admin' || hasPermission(u.permissions, 'integrations-comm', 'create'))) {
+      return { authorized: true, actorEmail: u.email, actorRole: u.roleName, actorId: u.id };
     }
   }
-  return { authorized: false, actorEmail: '', actorRole: '', actorId: null };
+  return denied;
 }
 
 apiRouter.get('/integrations-hub/overview', requireAuth, requirePermission('integrations-comm', 'view'), async (_req, res) => {
@@ -3132,8 +3293,12 @@ apiRouter.post('/integrations-hub/outbound-dispatch', requireAuth, async (req: A
     let diagnostic = 'Payload preparado e registado.';
 
     if (targetUrl) {
-      if (!isSafeExternalHttpUrl(targetUrl)) {
-        return res.status(400).json({ error: 'URL externa inválida ou bloqueada pela política de segurança.' });
+      if (customUrl && req.authUser!.roleCode !== 'super_admin' && !hasPermission(req.authUser!.permissions, 'integrations-comm', 'edit')) {
+        return res.status(403).json({ error: 'Apenas administradores de integrações podem testar URLs personalizados.' });
+      }
+      if (!isSafeExternalHttpUrl(targetUrl) || !targetUrl.startsWith('https://') ||
+          !(await assertPublicDestination(new URL(targetUrl).hostname))) {
+        return res.status(400).json({ error: 'URL externa inválida ou bloqueada pela política de segurança (apenas https:// público).' });
       }
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (cfg.outboundApiKey) {
@@ -3148,6 +3313,7 @@ apiRouter.post('/integrations-hub/outbound-dispatch', requireAuth, async (req: A
           method: cfg.outboundMethod === 'PUT' ? 'PUT' : 'POST',
           headers,
           body: JSON.stringify(payload),
+          redirect: 'manual',
           signal: AbortSignal.timeout(5000),
         });
         httpStatus = resp.status;
@@ -3195,7 +3361,7 @@ apiRouter.post('/integrations-hub/outbound-dispatch', requireAuth, async (req: A
   }
 });
 
-apiRouter.post('/integrations-hub/send-email', requireAuth, async (req: AuthRequest, res) => {
+apiRouter.post('/integrations-hub/send-email', requireAuth, requirePermission('integrations-comm', 'create'), async (req: AuthRequest, res) => {
   try {
     const cfg = await getSettingValue('email_gateway_config', DEFAULT_EMAIL_CONFIG);
     const { to, subject, body, testSmtpConnection } = req.body as {
@@ -3211,7 +3377,7 @@ apiRouter.post('/integrations-hub/send-email', requireAuth, async (req: AuthRequ
     }
 
     let tcpReachable: boolean | null = null;
-    if (testSmtpConnection && cfg.smtpHost && isSafeExternalHost(cfg.smtpHost)) {
+    if (testSmtpConnection && cfg.smtpHost && (await assertPublicDestination(cfg.smtpHost))) {
       tcpReachable = await new Promise<boolean>((resolve) => {
         const socket = net.createConnection({ host: cfg.smtpHost, port: Number(cfg.smtpPort || 587), timeout: 3000 });
         socket.on('connect', () => {
@@ -3286,7 +3452,7 @@ apiRouter.post('/integrations/inbound-request', async (req: AuthRequest, res) =>
       allDepts[0];
 
     const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(serviceRequests);
-    const requestCode = `REQ-2026-${String(total + 103).padStart(4, '0')}`;
+    const requestCode = nextYearCode('REQ', total + 103);
 
     const formData: Record<string, string> = {
       'Origem do Pedido': 'Service Desk Externo (API/Webhook)',
@@ -3389,7 +3555,7 @@ apiRouter.post('/integrations/inbound-email', async (req: AuthRequest, res) => {
       allDepts[0];
 
     const [{ value: total }] = await db.select({ value: sql<number>`count(*)::int` }).from(serviceRequests);
-    const requestCode = `REQ-2026-${String(total + 103).padStart(4, '0')}`;
+    const requestCode = nextYearCode('REQ', total + 103);
 
     const formData: Record<string, string> = {
       'Origem do Pedido': 'Submissão por Email',

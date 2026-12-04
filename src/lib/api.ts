@@ -1,3 +1,5 @@
+import { auth } from './firebase';
+
 // Session token is held strictly in JS memory (never localStorage or sessionStorage)
 let inMemoryToken: string | null = null;
 
@@ -18,6 +20,10 @@ export async function apiFetch<T = any>(
     ...(options.headers as Record<string, string> | undefined),
   };
 
+  if (inMemoryToken && !inMemoryToken.startsWith('bs_')) {
+    // Firebase ID tokens expire after 1h; the SDK returns a cached or refreshed one.
+    if (auth.currentUser) inMemoryToken = await auth.currentUser.getIdToken();
+  }
   if (inMemoryToken) {
     headers['Authorization'] = `Bearer ${inMemoryToken}`;
   }
