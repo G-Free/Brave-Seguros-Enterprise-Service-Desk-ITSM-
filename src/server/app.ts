@@ -2,6 +2,8 @@ import express from 'express';
 import crypto from 'crypto';
 import { apiRouter } from './apiRouter.ts';
 import { aiRouter } from './ai.ts';
+import { sql } from 'drizzle-orm';
+import { db } from '../db/index.ts';
 import securityHeaders from './security-headers.json' with { type: 'json' };
 
 /**
@@ -52,8 +54,17 @@ export function createApp() {
     next();
   });
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'brave-seguros-itsm' });
+  app.get('/api/health', async (_req, res) => {
+    const configured = Boolean(process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.SQL_HOST);
+    let database = configured ? 'ok' : 'not_configured';
+    if (configured) {
+      try {
+        await db.execute(sql`select 1`);
+      } catch {
+        database = 'unreachable';
+      }
+    }
+    res.status(database === 'ok' ? 200 : 503).json({ status: database === 'ok' ? 'ok' : 'degraded', service: 'brave-seguros-itsm', database });
   });
 
   // aiRouter must be mounted before the generic /api router

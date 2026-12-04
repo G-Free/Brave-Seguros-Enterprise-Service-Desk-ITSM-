@@ -1,18 +1,5 @@
-import { auth } from './firebase';
-
-// Local sessions live in an HttpOnly cookie set by the server (invisible to JS).
-// Only Firebase ID tokens (Google SSO) are held in memory and sent as Bearer.
-let inMemoryToken: string | null = null;
-
-export function setAuthToken(token: string | null | undefined) {
-  // Local `bs_` tokens are never kept in JS — the HttpOnly cookie carries them.
-  inMemoryToken = token && !token.startsWith('bs_') ? token : null;
-}
-
-export function getAuthToken(): string | null {
-  return inMemoryToken;
-}
-
+// Institutional sessions live exclusively in an HttpOnly, SameSite=Strict cookie set by the
+// server: no token is ever readable or stored by JavaScript.
 export async function apiFetch<T = any>(
   url: string,
   options: RequestInit = {}
@@ -22,14 +9,6 @@ export async function apiFetch<T = any>(
     'X-Requested-With': 'XMLHttpRequest', // CSRF guard for cookie sessions
     ...(options.headers as Record<string, string> | undefined),
   };
-
-  if (inMemoryToken && !inMemoryToken.startsWith('bs_')) {
-    // Firebase ID tokens expire after 1h; the SDK returns a cached or refreshed one.
-    if (auth.currentUser) inMemoryToken = await auth.currentUser.getIdToken();
-  }
-  if (inMemoryToken) {
-    headers['Authorization'] = `Bearer ${inMemoryToken}`;
-  }
 
   const res = await fetch(url, {
     ...options,

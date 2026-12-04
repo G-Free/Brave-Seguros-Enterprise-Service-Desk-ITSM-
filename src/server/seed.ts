@@ -448,7 +448,7 @@ async function runSeed(): Promise<void> {
   const insertedRoles = await db.insert(roles).values(roleSeeds).returning();
   const roleByCode = Object.fromEntries(insertedRoles.map((r) => [r.code, r]));
 
-  // 4. Institutional Users (passwordHash null initially until claimed or Google Sign-In)
+  // 4. Institutional Users (no password: the Super Admin is activated with BOOTSTRAP_TOKEN; others by an administrator)
   const insertedUsers = await db
     .insert(users)
     .values([
