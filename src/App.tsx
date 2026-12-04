@@ -3,46 +3,39 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { BookOpen, Bot } from 'lucide-react';
 import { auth } from './lib/firebase';
 import { apiFetch, getAuthToken, setAuthToken } from './lib/api';
-import { DocumentExportPayload } from './lib/exportDocs';
+import type { DocumentExportPayload } from './lib/exportDocs';
 import { AuthUser, LookupsData, ModuleId, ToastMessage } from './types/itsm';
 import { BraveSegurosLogo, ToastContainer } from './components/BrandUI';
 import { AuthScreen } from './components/AuthScreen';
 import { GlobalShell } from './components/GlobalShell';
 import { HubCentral } from './components/HubCentral';
-import { DocumentPreviewModal } from './components/DocumentPreviewModal';
-import { AIAssistantDrawer } from './components/AIAssistantDrawer';
-import { ServiceDeskModule } from './modules/ServiceDeskModule';
-import {
-  ChangeManagementModule,
-  IncidentManagementModule,
-  ProblemManagementModule,
-  ServiceRequestModule,
-  SlaManagementModule,
-} from './modules/ItsmCoreModules';
-import {
-  AssetManagementModule,
-  CmdbModule,
-  KnowledgeBaseModule,
-  ServiceCatalogModule,
-} from './modules/AssetsAndServicesModules';
-import {
-  ContractsVendorsModule,
-  ItOperationsModule,
-  UserAccessModule,
-} from './modules/InfraAndVendorsModules';
-import {
-  ItFinancialModule,
-  ProjectsTasksModule,
-  ReportsAndExecutiveModule,
-  RiskComplianceModule,
-} from './modules/GovernanceAndBiModules';
-import { SystemAdminModule } from './modules/SystemAdminModule';
-import { IntegrationsCommModule } from './modules/IntegrationsCommModule';
+// Code-splitting: each ITSM module (and the PDF/Excel exporter) loads on demand.
+const ServiceDeskModule = lazy(() => import('./modules/ServiceDeskModule').then((m) => ({ default: m.ServiceDeskModule })));
+const ChangeManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.ChangeManagementModule })));
+const IncidentManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.IncidentManagementModule })));
+const ProblemManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.ProblemManagementModule })));
+const ServiceRequestModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.ServiceRequestModule })));
+const SlaManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.SlaManagementModule })));
+const AssetManagementModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.AssetManagementModule })));
+const CmdbModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.CmdbModule })));
+const KnowledgeBaseModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.KnowledgeBaseModule })));
+const ServiceCatalogModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.ServiceCatalogModule })));
+const ContractsVendorsModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.ContractsVendorsModule })));
+const ItOperationsModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.ItOperationsModule })));
+const UserAccessModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.UserAccessModule })));
+const ItFinancialModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ItFinancialModule })));
+const ProjectsTasksModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ProjectsTasksModule })));
+const ReportsAndExecutiveModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ReportsAndExecutiveModule })));
+const RiskComplianceModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.RiskComplianceModule })));
+const SystemAdminModule = lazy(() => import('./modules/SystemAdminModule').then((m) => ({ default: m.SystemAdminModule })));
+const IntegrationsCommModule = lazy(() => import('./modules/IntegrationsCommModule').then((m) => ({ default: m.IntegrationsCommModule })));
+const DocumentPreviewModal = lazy(() => import('./components/DocumentPreviewModal').then((m) => ({ default: m.DocumentPreviewModal })));
+const AIAssistantDrawer = lazy(() => import('./components/AIAssistantDrawer').then((m) => ({ default: m.AIAssistantDrawer })));
 
 export default function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
@@ -111,7 +104,8 @@ export default function App() {
           const idToken = await fbUser.getIdToken();
           setAuthToken(idToken);
           await hydrateSession();
-        } else if (getAuthToken()) {
+        } else {
+          // Restores a local (cookie) session after a page refresh; 401 → login screen.
           await hydrateSession();
         }
       } catch {
@@ -440,22 +434,35 @@ export default function App() {
         environment={environment}
         onNotify={notify}
       >
-        {renderActiveWorkspace()}
+        <Suspense
+          fallback={
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-500">
+              A carregar módulo…
+            </div>
+          }
+        >
+          {renderActiveWorkspace()}
+        </Suspense>
       </GlobalShell>
 
-      <DocumentPreviewModal
-        open={Boolean(exportPayload)}
-        onClose={() => setExportPayload(null)}
-        payload={exportPayload}
-        onNotify={notify}
-      />
-
-      <AIAssistantDrawer
-        open={aiDrawerOpen}
-        onClose={() => setAiDrawerOpen(false)}
-        user={authUser}
-        onNavigate={(mod) => handleNavigate(mod)}
-      />
+      <Suspense fallback={null}>
+        {exportPayload && (
+          <DocumentPreviewModal
+            open={Boolean(exportPayload)}
+            onClose={() => setExportPayload(null)}
+            payload={exportPayload}
+            onNotify={notify}
+          />
+        )}
+        {aiDrawerOpen && (
+          <AIAssistantDrawer
+            open={aiDrawerOpen}
+            onClose={() => setAiDrawerOpen(false)}
+            user={authUser}
+            onNavigate={(mod) => handleNavigate(mod)}
+          />
+        )}
+      </Suspense>
 
       {!aiDrawerOpen && (
         <button

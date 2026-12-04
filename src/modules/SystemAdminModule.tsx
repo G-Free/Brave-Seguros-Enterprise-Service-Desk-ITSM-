@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Play, ShieldCheck, Workflow } from 'lucide-react';
 import { apiFetch, formatDateTimePt } from '../lib/api';
-import { DocumentExportPayload } from '../lib/exportDocs';
+import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser, MODULES_CATALOG } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';

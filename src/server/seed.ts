@@ -1,4 +1,4 @@
-import { count } from 'drizzle-orm';
+import { sql, count } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   assets,
@@ -76,14 +76,39 @@ function buildPermissions(
   return out;
 }
 
+/**
+ * Seeding no longer runs on user requests in production. Use `npm run db:seed`
+ * (scripts/seed.ts) once per environment. AUTO_SEED=true re-enables lazy seeding
+ * (default only in development).
+ */
+function autoSeedEnabled(): boolean {
+  if (process.env.AUTO_SEED) return process.env.AUTO_SEED === 'true';
+  return process.env.NODE_ENV !== 'production';
+}
+
 export async function ensureSeeded(): Promise<void> {
+  if (!autoSeedEnabled()) return;
   if (!seedPromise) {
-    seedPromise = runSeed().catch((err) => {
+    seedPromise = seedDatabase().catch((err) => {
       seedPromise = null;
       throw err;
     });
   }
   return seedPromise;
+}
+
+/** Aligns the code_seq_* sequences with the rows already present (run after seeding/imports). */
+export async function syncCodeSequences(): Promise<void> {
+  await db.execute(sql.raw(`DO $$ DECLARE t text; BEGIN
+    FOREACH t IN ARRAY ARRAY['workflows','assets','configuration_items','incidents','problems','changes','it_operations','vendors','contracts','financial_records','risks','projects','service_requests','tickets','knowledge_articles','service_catalog'] LOOP
+      EXECUTE format('SELECT setval(%L, GREATEST((SELECT count(*) FROM %I), 1), (SELECT count(*) FROM %I) > 0)', 'code_seq_' || t, t, t);
+    END LOOP;
+  END $$;`));
+}
+
+export async function seedDatabase(): Promise<void> {
+  await runSeed();
+  await syncCodeSequences();
 }
 
 async function runSeed(): Promise<void> {
@@ -429,7 +454,7 @@ async function runSeed(): Promise<void> {
     .values([
       {
         uid: 'seed-carlos-geiger',
-        email: 'geiger.carlos15@gmail.com',
+        email: (process.env.INITIAL_ADMIN_EMAILS || 'admin@braveseguros.co.ao').split(',')[0].trim().toLowerCase(),
         fullName: 'Carlos Geiger',
         roleId: roleByCode['super_admin'].id,
         departmentId: depTi.id,
@@ -450,8 +475,7 @@ async function runSeed(): Promise<void> {
         teamId: insertedTeams[2].id,
         jobTitle: 'Gestora de Service Desk & Operações',
         phone: '+244 923 410 112',
-        mfaEnabled: true,
-        mfaSecret: 'BRAVE_MFA_SOFIA_2026',
+        mfaEnabled: false,
         status: 'Activo',
         notificationPrefsJson: { inApp: true, email: true, teams: false, slaAlerts: true, approvals: true },
       },
@@ -488,8 +512,7 @@ async function runSeed(): Promise<void> {
         teamId: insertedTeams[4].id,
         jobTitle: 'Gestora de Segurança & Compliance',
         phone: '+244 923 410 144',
-        mfaEnabled: true,
-        mfaSecret: 'BRAVE_MFA_INES_2026',
+        mfaEnabled: false,
         status: 'Activo',
         notificationPrefsJson: { inApp: true, email: true, teams: true, slaAlerts: true, approvals: true },
       },

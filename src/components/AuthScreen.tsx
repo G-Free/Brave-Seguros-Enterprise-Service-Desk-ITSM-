@@ -42,6 +42,7 @@ export const AuthScreen: React.FC<{
   const [mfaRequired, setMfaRequired] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [mode, setMode] = useState<'login' | 'recover' | 'bootstrap'>('login');
+  const [setupToken, setSetupToken] = useState('');
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
@@ -87,6 +88,7 @@ export const AuthScreen: React.FC<{
     setLoading(true);
     try {
       const res = await apiFetch<{
+        ok?: boolean;
         token?: string;
         mfaRequired?: boolean;
         message?: string;
@@ -107,8 +109,8 @@ export const AuthScreen: React.FC<{
         return;
       }
 
-      if (res.token) {
-        setAuthToken(res.token);
+      if (res.ok || res.token) {
+        setAuthToken(res.token); // no-op for local sessions (HttpOnly cookie)
         await onAuthenticated();
       }
     } catch (err: any) {
@@ -121,15 +123,15 @@ export const AuthScreen: React.FC<{
   const handleBootstrapAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!email.trim() || password.length < 8) {
-      setError('Indique o email institucional e uma palavra-passe com pelo menos 8 caracteres.');
+    if (!email.trim() || password.length < 10) {
+      setError('Indique o email institucional e uma palavra-passe com pelo menos 10 caracteres.');
       return;
     }
     setLoading(true);
     try {
       const res = await apiFetch<{ token: string }>('/api/auth/bootstrap-admin', {
         method: 'POST',
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: email.trim(), password, setupToken }),
       });
       setAuthToken(res.token);
       await onAuthenticated();
@@ -423,7 +425,6 @@ export const AuthScreen: React.FC<{
                   <button
                     type="button"
                     onClick={() => {
-                      setEmail('geiger.carlos15@gmail.com');
                       setMode('bootstrap');
                     }}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 hover:text-amber-800"
@@ -452,15 +453,28 @@ export const AuthScreen: React.FC<{
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Definir Palavra-Passe (mínimo 8 caracteres)
+                  Definir Palavra-Passe (mín. 10 caracteres, 3 tipos de carácter)
                 </label>
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  minLength={8}
+                  minLength={10}
+                  autoComplete="new-password"
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Código de Instalação (BOOTSTRAP_TOKEN do servidor)
+                </label>
+                <input
+                  type="password"
+                  value={setupToken}
+                  onChange={(e) => setSetupToken(e.target.value)}
+                  autoComplete="off"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono"
                 />
               </div>
               <div className="flex gap-2">

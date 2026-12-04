@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Eye, FileText, Forward, Flame, Send, Sparkles, X } from 'lucide-react';
 import { apiFetch, formatDateTimePt } from '../lib/api';
-import { DocumentExportPayload } from '../lib/exportDocs';
+import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser, LookupsData } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';

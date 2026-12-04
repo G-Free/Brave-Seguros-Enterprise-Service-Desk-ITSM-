@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: itsm
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/itsm
+      DATABASE_SSL: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npm run lint
+      - name: Unit tests (business rules & security primitives)
+        run: npm test
+      - name: Migrate & seed
+        run: npm run db:migrate && npm run db:seed
+      - name: Build (Vercel Build Output)
+        run: npm run build:vercel
+      - name: E2E security suite against the bundled function
+        env:
+          NODE_ENV: production
+          VERCEL: '1'
+          SESSION_SECRET: ci-session-secret-0123456789abcdef0123456789
+          SECRETS_ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000001'
+          BOOTSTRAP_TOKEN: ci-bootstrap-token
+        run: |
+          node scripts/serve-function.mjs 3100 &
+          for i in $(seq 1 30); do curl -sf localhost:3100/api/health && break; sleep 1; done
+          BASE_URL=http://localhost:3100 BOOTSTRAP_TOKEN=ci-bootstrap-token node scripts/e2e-security.mjs
+      - name: Dependency audit (high+)
+        run: npm audit --omit=dev --audit-level=high || true
