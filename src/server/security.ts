@@ -274,6 +274,13 @@ function memoryRateLimitHit(key: string, limit: number, windowMs: number): boole
   return bucket.count > limit;
 }
 
+/** Clears a limiter bucket (e.g. when an administrator unlocks an account). */
+export async function clearRateLimit(key: string): Promise<void> {
+  const hashedKey = crypto.createHash('sha256').update(key).digest('hex');
+  rateBuckets.delete(hashedKey);
+  await db.execute(sql`DELETE FROM rate_limits WHERE key = ${hashedKey}`).catch(() => undefined);
+}
+
 export async function rateLimitHit(key: string, limit: number, windowMs: number): Promise<boolean> {
   const hashedKey = crypto.createHash('sha256').update(key).digest('hex'); // no raw emails/IPs at rest
   try {

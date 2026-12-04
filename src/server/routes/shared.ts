@@ -56,6 +56,7 @@ import {
   buildOtpAuthUri,
   redactSecrets,
   rateLimitHit,
+  clearRateLimit,
   sealSecretFields,
   openSecretFields,
 } from '../security.ts';
@@ -399,6 +400,7 @@ export {
   buildOtpAuthUri,
   redactSecrets,
   rateLimitHit,
+  clearRateLimit,
   sealSecretFields,
   openSecretFields,
 };

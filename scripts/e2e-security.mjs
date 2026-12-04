@@ -66,21 +66,37 @@ check('token adulterado → 401', (await api('/api/auth/me', { token: admin.slic
 console.log('[RBAC & escalada de privilégios]');
 const lk = await api('/api/lookups', { token: admin });
 const role = (c) => lk.json.roles.find((r) => r.code === c);
-const empPwd = 'Colab#Seguro2026';
+const tempPwd = 'Colab#Seguro2026';
+const empPwd = 'Pessoal#Seguro2026x';
+// First access with an administrator-set password: the platform forces a personal password.
+async function firstLogin(email, temp, personal) {
+  const l = await api('/api/auth/login', { method: 'POST', body: { email, password: temp } });
+  if (!l.json?.token) return null;
+  if (l.json.mustChangePassword) {
+    const ch = await api('/api/auth/preferences', { method: 'PATCH', token: l.json.token, body: { currentPassword: temp, newPassword: personal } });
+    return ch.json?.token || null;
+  }
+  return l.json.token;
+}
 const stamp = Date.now();
 const empEmail = `colab.${stamp}@braveseguros.co.ao`;
 const weak = await api('/api/users', { method: 'POST', token: admin, body: { email: `w${stamp}@b.ao`, fullName: 'W', roleId: role('employee').id, initialPassword: '12345678' } });
 check('política de palavra-passe aplicada', weak.status === 400);
-const empC = await api('/api/users', { method: 'POST', token: admin, body: { email: empEmail, fullName: 'Colaborador Teste', roleId: role('employee').id, initialPassword: empPwd } });
+const empC = await api('/api/users', { method: 'POST', token: admin, body: { email: empEmail, fullName: 'Colaborador Teste', roleId: role('employee').id, initialPassword: tempPwd } });
 check('criar colaborador', empC.status === 201 && !('passwordHash' in (empC.json || {})), JSON.stringify(empC.json));
-const emp = (await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: empPwd } })).json?.token;
+const lTemp = await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: tempPwd } });
+check('primeiro login indica troca obrigatória', lTemp.json?.mustChangePassword === true);
+const blockedTemp = await api('/api/tickets', { token: lTemp.json?.token });
+check('com palavra-passe temporária só a troca é permitida (403)', blockedTemp.status === 403 && blockedTemp.json?.code === 'PASSWORD_CHANGE_REQUIRED');
+check('mesma palavra-passe rejeitada na troca', (await api('/api/auth/preferences', { method: 'PATCH', token: lTemp.json?.token, body: { currentPassword: tempPwd, newPassword: tempPwd } })).status === 400);
+const emp = await firstLogin(empEmail, tempPwd, empPwd);
 check('login colaborador', Boolean(emp));
 
 const mgrRole = lk.json.roles.find((r) => r.code !== 'super_admin' && r.permissionsJson?.['user-access']?.includes('edit') && !r.permissionsJson?.['*']);
 if (mgrRole) {
   const mgrEmail = `mgr.${stamp}@braveseguros.co.ao`;
-  await api('/api/users', { method: 'POST', token: admin, body: { email: mgrEmail, fullName: 'Gestor IAM', roleId: mgrRole.id, initialPassword: empPwd } });
-  const mgr = (await api('/api/auth/login', { method: 'POST', body: { email: mgrEmail, password: empPwd } })).json?.token;
+  await api('/api/users', { method: 'POST', token: admin, body: { email: mgrEmail, fullName: 'Gestor IAM', roleId: mgrRole.id, initialPassword: tempPwd } });
+  const mgr = await firstLogin(mgrEmail, tempPwd, empPwd);
   const esc = await api(`/api/users/${empC.json.id}`, { method: 'PATCH', token: mgr, body: { roleId: role('super_admin').id } });
   check(`perfil "${mgrRole.code}" não consegue promover a super_admin`, esc.status === 403, String(esc.status));
   const esc2 = await api('/api/users', { method: 'POST', token: mgr, body: { email: `evil${stamp}@x.ao`, fullName: 'Evil', roleId: role('super_admin').id } });
@@ -153,7 +169,8 @@ const adm2 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMI
 check('tipo inválido rejeitado (title objecto) → 400', (await api('/api/tickets', { method: 'POST', token: adm2, body: { title: { $ne: 1 }, description: 'x', category: 'y' } })).status === 400);
 check('email inválido rejeitado → 400', (await api('/api/users', { method: 'POST', token: adm2, body: { email: 'nao-email', fullName: 'X Y', roleId: 1 } })).status === 400);
 const ml = await api('/api/users', { method: 'POST', token: adm2, body: { email: `mass.${stamp}@braveseguros.co.ao`, fullName: 'Mass Assign', roleId: role('employee').id, tokenVersion: 99, passwordHash: 'x', status: 'Activo' } });
-check('mass-assignment ignorado (campos não permitidos removidos)', ml.status === 201 && ml.json?.tokenVersion === 0);
+const mlLogin = await api('/api/auth/login', { method: 'POST', body: { email: `mass.${stamp}@braveseguros.co.ao`, password: 'x' } });
+check('mass-assignment ignorado (passwordHash/tokenVersion injectados sem efeito)', ml.status === 201 && !('passwordHash' in ml.json) && ml.json?.mustChangePassword === true && mlLogin.status === 401);
 const pg = await api('/api/tickets?limit=2&offset=0', { token: adm2 });
 check('paginação limit=2 + X-Total-Count', Array.isArray(pg.json) && pg.json.length === 2 && Number(pg.headers.get('x-total-count')) > 2);
 const par = await Promise.all([1, 2, 3, 4].map((i) => api('/api/tickets', { method: 'POST', token: adm2, body: { title: `Concorrente ${i}`, description: 'x', category: 'Rede' } })));
@@ -168,6 +185,49 @@ const rlEmail = `rl.${stamp}@x.ao`;
 let last;
 for (let i = 0; i < 11; i++) last = await api('/api/auth/login', { method: 'POST', body: { email: rlEmail, password: 'x' } });
 check('rate limit partilhado por conta (11.º pedido → 429)', last.status === 429, String(last.status));
+
+console.log('[Módulo Utilizadores & Acessos]');
+const adm3 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+const u1Email = `novo.${stamp}@braveseguros.co.ao`;
+const u1 = await api('/api/users', { method: 'POST', token: adm3, body: { email: u1Email, fullName: 'Novo Colaborador', roleId: role('employee').id } });
+check('criação sem palavra-passe gera temporária forte', u1.status === 201 && /^Bs.{14}$/.test(u1.json?.temporaryPassword || '') && u1.json?.mustChangePassword === true);
+check('email duplicado → 409', (await api('/api/users', { method: 'POST', token: adm3, body: { email: u1Email, fullName: 'Dup', roleId: role('employee').id } })).status === 409);
+const u1Tok = await firstLogin(u1Email, u1.json.temporaryPassword, 'Nova#Pessoal2026');
+check('primeiro acesso com temporária + troca → acesso normal', (await api('/api/tickets', { token: u1Tok })).status === 200);
+const ed = await api(`/api/users/${u1.json.id}`, { method: 'PATCH', token: adm3, body: { fullName: 'Colaborador Editado', jobTitle: 'Analista', phone: '+244 900 000 000' } });
+check('editar dados do utilizador', ed.status === 200 && ed.json?.fullName === 'Colaborador Editado' && ed.json?.phone === '+244 900 000 000');
+check('alterar email para um existente → 409', (await api(`/api/users/${u1.json.id}`, { method: 'PATCH', token: adm3, body: { email: empEmail } })).status === 409);
+const rp = await api(`/api/users/${u1.json.id}/reset-password`, { method: 'POST', token: adm3, body: {} });
+check('redefinir palavra-passe devolve temporária', rp.status === 200 && Boolean(rp.json?.temporaryPassword));
+check('redefinição termina sessões abertas', (await api('/api/auth/me', { token: u1Tok })).status === 401);
+const u1Tok2 = await firstLogin(u1Email, rp.json.temporaryPassword, 'Outra#Pessoal2026');
+for (let i = 0; i < 5; i++) await api('/api/auth/login', { method: 'POST', body: { email: u1Email, password: 'errada' } });
+check('conta bloqueada após 5 falhas', (await api('/api/auth/login', { method: 'POST', body: { email: u1Email, password: 'Outra#Pessoal2026' } })).status === 423);
+check('desbloquear conta', (await api(`/api/users/${u1.json.id}/unlock`, { method: 'POST', token: adm3, body: {} })).status === 200);
+const relog = await api('/api/auth/login', { method: 'POST', body: { email: u1Email, password: 'Outra#Pessoal2026' } });
+check('login após desbloqueio', Boolean(relog.json?.token), JSON.stringify({ s: relog.status, b: relog.json }));
+const ms = await api('/api/auth/mfa/setup', { method: 'POST', token: relog.json.token });
+await api('/api/auth/mfa/confirm', { method: 'POST', token: relog.json.token, body: { code: totp(ms.json.secret) } });
+check('repor MFA pelo administrador', (await api(`/api/users/${u1.json.id}/reset-mfa`, { method: 'POST', token: adm3, body: {} })).status === 200 &&
+  (await api(`/api/users/${u1.json.id}`, { token: adm3 })).json?.mfaEnabled === false);
+const relog2 = (await api('/api/auth/login', { method: 'POST', body: { email: u1Email, password: 'Outra#Pessoal2026' } })).json?.token;
+check('terminar sessões', (await api(`/api/users/${u1.json.id}/revoke-sessions`, { method: 'POST', token: adm3, body: {} })).status === 200 &&
+  (await api('/api/auth/me', { token: relog2 })).status === 401);
+const act = await api(`/api/users/${u1.json.id}/activity`, { token: adm3 });
+check('histórico de actividade do utilizador', act.status === 200 && ['CREATE', 'PASSWORD_RESET_BY_ADMIN', 'ACCOUNT_UNLOCK', 'SESSIONS_REVOKED'].every((op) => act.json.some((a) => a.operation === op)));
+const meId = (await api('/api/auth/me', { token: adm3 })).json.user.id;
+check('administrador não redefine a própria conta por aqui', (await api(`/api/users/${meId}/reset-password`, { method: 'POST', token: adm3, body: {} })).status === 403);
+check('colaborador sem acesso às acções de segurança', (await api(`/api/users/${u1.json.id}/reset-password`, { method: 'POST', token: u1Tok2 || emp, body: {} })).status >= 401);
+const cr = await api('/api/roles', { method: 'POST', token: adm3, body: { name: 'Perfil Teste', code: `custom_t${stamp}`, dataScope: 'own', permissionsJson: { 'service-desk': ['view'] } } });
+check('criar perfil RBAC personalizado', cr.status === 201);
+const pr = await api(`/api/roles/${cr.json.id}`, { method: 'PATCH', token: adm3, body: { permissionsJson: { 'service-desk': ['view', 'create'], 'knowledge-base': ['view'] }, dataScope: 'department' } });
+check('editar matriz de permissões', pr.status === 200 && pr.json?.permissionsJson?.['knowledge-base']?.[0] === 'view' && pr.json?.dataScope === 'department');
+check('perfil Super Administrador não editável', (await api(`/api/roles/${role('super_admin').id}`, { method: 'PATCH', token: adm3, body: { name: 'x' } })).status === 400);
+await api(`/api/users/${u1.json.id}`, { method: 'PATCH', token: adm3, body: { roleId: cr.json.id } });
+check('não remove perfil com utilizadores (409)', (await api(`/api/roles/${cr.json.id}`, { method: 'DELETE', token: adm3 })).status === 409);
+await api(`/api/users/${u1.json.id}`, { method: 'PATCH', token: adm3, body: { roleId: role('employee').id } });
+check('remove perfil sem utilizadores', (await api(`/api/roles/${cr.json.id}`, { method: 'DELETE', token: adm3 })).status === 200);
+check('perfil de sistema não removível', (await api(`/api/roles/${role('employee').id}`, { method: 'DELETE', token: adm3 })).status === 400);
 
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);
