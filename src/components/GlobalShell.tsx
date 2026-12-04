@@ -8,7 +8,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
-import { apiFetch, formatDateTimePt, setAuthToken } from '../lib/api';
+import { apiFetch, formatDateTimePt } from '../lib/api';
 import { AuthUser, MODULES_CATALOG, ModuleId } from '../types/itsm';
 import { BraveSegurosLogo, InstitutionalWatermark } from './BrandUI';
 
@@ -151,7 +151,6 @@ export const GlobalShell: React.FC<{
           currentPassword: currentPwd || undefined,
         }),
       });
-      if (res.token) setAuthToken(res.token);
       setNewPwd('');
       setCurrentPwd('');
       await onRefreshUser();

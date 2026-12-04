@@ -34,7 +34,7 @@ await build({
 
 fs.writeFileSync(
   path.join(fnDir, '.vc-config.json'),
-  JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', shouldAddHelpers: false, maxDuration: 60 }, null, 2)
+  JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', shouldAddHelpers: false, maxDuration: 60, regions: [process.env.FUNCTION_REGION || 'fra1'] }, null, 2)
 );
 fs.writeFileSync(path.join(fnDir, 'package.json'), JSON.stringify({ type: 'module' }));
 

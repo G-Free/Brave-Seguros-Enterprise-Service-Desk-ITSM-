@@ -35,7 +35,8 @@ function totp(secret) {
 
 console.log(`E2E against ${BASE}`);
 console.log('[Plataforma]');
-check('health 200', (await api('/api/health')).status === 200);
+const hl = await api('/api/health');
+check('health 200 com base de dados ligada', hl.status === 200 && hl.json?.database === 'ok');
 const st = await api('/api/auth/status');
 check('demo desactivado em produção', st.json?.demoProfilesAllowed === false && st.json?.demoProfiles?.length === 0);
 check('demo-login bloqueado', (await api('/api/auth/demo-login', { method: 'POST', body: { userId: 1 } })).status === 403);
@@ -59,6 +60,7 @@ check('admin autenticado como super_admin', me.json?.user?.roleCode === 'super_a
 const bad1 = await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: 'errada' } });
 const bad2 = await api('/api/auth/login', { method: 'POST', body: { email: 'naoexiste@x.ao', password: 'errada' } });
 check('mensagem de erro genérica (sem enumeração)', bad1.json?.error === bad2.json?.error, `${bad1.json?.error} | ${bad2.json?.error}`);
+check('token externo (ex.: Google ID token) rejeitado → 401', (await api('/api/auth/me', { token: 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.sig' })).status === 401);
 check('token adulterado → 401', (await api('/api/auth/me', { token: admin.slice(0, -2) + 'xx' })).status === 401);
 
 console.log('[RBAC & escalada de privilégios]');
@@ -160,7 +162,7 @@ check('numeração concorrente sem colisões (sequência Postgres)', par.every((
 const hub = await api('/api/hub/summary', { token: adm2 });
 check('hub agregado em SQL', hub.status === 200 && hub.json?.moduleMetrics?.['service-desk']?.count > 0);
 const h = await fetch(BASE + '/api/health');
-check('CSP presente', (h.headers.get('content-security-policy') || '').includes("object-src 'none'"));
+check('CSP presente e sem origens Google de autenticação', (h.headers.get('content-security-policy') || '').includes("object-src 'none'") && !(h.headers.get('content-security-policy') || '').includes('accounts.google.com'));
 check('X-Request-Id presente', Boolean(h.headers.get('x-request-id')));
 const rlEmail = `rl.${stamp}@x.ao`;
 let last;

@@ -4,10 +4,8 @@
  */
 
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { BookOpen, Bot } from 'lucide-react';
-import { auth } from './lib/firebase';
-import { apiFetch, getAuthToken, setAuthToken } from './lib/api';
+import { apiFetch } from './lib/api';
 import type { DocumentExportPayload } from './lib/exportDocs';
 import { AuthUser, LookupsData, ModuleId, ToastMessage } from './types/itsm';
 import { BraveSegurosLogo, ToastContainer } from './components/BrandUI';
@@ -98,27 +96,16 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      try {
-        if (fbUser && !getAuthToken()) {
-          const idToken = await fbUser.getIdToken();
-          setAuthToken(idToken);
-          await hydrateSession();
-        } else {
-          // Restores a local (cookie) session after a page refresh; 401 → login screen.
-          await hydrateSession();
-        }
-      } catch {
-        setAuthToken(null);
+    // Restores the institutional session from the HttpOnly cookie; 401 → login screen.
+    hydrateSession()
+      .catch(() => {
         if (mounted) setAuthUser(null);
-      } finally {
+      })
+      .finally(() => {
         if (mounted) setInitializing(false);
-      }
-    });
-
+      });
     return () => {
       mounted = false;
-      unsubscribe();
     };
   }, [hydrateSession]);
 
@@ -139,12 +126,6 @@ export default function App() {
     } catch {
       // ignore if token already expired
     }
-    try {
-      await signOut(auth);
-    } catch {
-      // ignore firebase signout errors if local auth was used
-    }
-    setAuthToken(null);
     setAuthUser(null);
     setLookups(null);
     setModuleMetrics({});

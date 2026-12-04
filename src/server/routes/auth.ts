@@ -393,10 +393,8 @@ router.patch('/auth/preferences', validate('PATCH /auth/preferences'), requireAu
       });
     }
 
-    if (newToken && req.headers.authorization?.slice(7).startsWith('bs_') === false) {
-      res.json({ ok: true }); // Firebase SSO session: nothing to rotate
-    } else if (newToken) {
-      deliverSession(req, res, newToken, 8);
+    if (newToken) {
+      deliverSession(req, res, newToken, 8); // rotate the cookie: other sessions are revoked
     } else {
       res.json({ ok: true });
     }

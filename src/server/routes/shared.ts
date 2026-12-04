@@ -5,7 +5,6 @@ import net from 'net';
 import dns from 'dns/promises';
 import QRCode from 'qrcode';
 import nodemailer from 'nodemailer';
-import { adminAuth } from '../../lib/firebase-admin.ts';
 import { db } from '../../db/index.ts';
 import {
   assets,
@@ -350,7 +349,6 @@ export {
   net,
   dns,
   QRCode,
-  adminAuth,
   db,
   assets,
   auditLogs,
