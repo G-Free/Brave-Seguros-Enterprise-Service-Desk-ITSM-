@@ -1,6 +1,8 @@
 import express from 'express';
+import crypto from 'crypto';
 import { apiRouter } from './apiRouter.ts';
 import { aiRouter } from './ai.ts';
+import securityHeaders from './security-headers.json' with { type: 'json' };
 
 /**
  * Express application shared by the long-running Node server (server.ts)
@@ -10,15 +12,36 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  // Structured JSON access log + request correlation id (works with Vercel Observability / log drains)
+  app.use((req, res, next) => {
+    const reqId = String(req.headers['x-vercel-id'] || req.headers['x-request-id'] || crypto.randomUUID()).slice(0, 120);
+    res.setHeader('X-Request-Id', reqId);
+    const started = process.hrtime.bigint();
+    res.on('finish', () => {
+      if (req.path === '/api/health') return;
+      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      const entry = {
+        level: res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info',
+        msg: 'http_request',
+        reqId,
+        method: req.method,
+        path: req.path, // no query string: may contain search terms / PII
+        status: res.statusCode,
+        durationMs: Math.round(ms),
+        userId: (req as any).authUser?.id ?? null,
+      };
+      (entry.level === 'error' ? console.error : console.log)(JSON.stringify(entry));
+    });
+    next();
+  });
+
   app.use(express.json({ limit: '2mb' }));
 
   app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (process.env.NODE_ENV === 'production') {
-      res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+    for (const [name, value] of Object.entries(securityHeaders)) {
+      if (name === 'Strict-Transport-Security' && process.env.NODE_ENV !== 'production') continue;
+      if (name === 'Content-Security-Policy' && process.env.NODE_ENV !== 'production') continue; // Vite dev uses inline scripts
+      res.setHeader(name, value);
     }
     next();
   });

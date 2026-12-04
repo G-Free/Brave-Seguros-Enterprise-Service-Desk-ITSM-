@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, Unlock, X } from 'lucide-react';
 import { apiFetch, formatCurrency } from '../lib/api';
-import { DocumentExportPayload } from '../lib/exportDocs';
+import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';

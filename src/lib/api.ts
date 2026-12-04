@@ -1,10 +1,12 @@
 import { auth } from './firebase';
 
-// Session token is held strictly in JS memory (never localStorage or sessionStorage)
+// Local sessions live in an HttpOnly cookie set by the server (invisible to JS).
+// Only Firebase ID tokens (Google SSO) are held in memory and sent as Bearer.
 let inMemoryToken: string | null = null;
 
-export function setAuthToken(token: string | null) {
-  inMemoryToken = token;
+export function setAuthToken(token: string | null | undefined) {
+  // Local `bs_` tokens are never kept in JS — the HttpOnly cookie carries them.
+  inMemoryToken = token && !token.startsWith('bs_') ? token : null;
 }
 
 export function getAuthToken(): string | null {
@@ -17,6 +19,7 @@ export async function apiFetch<T = any>(
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest', // CSRF guard for cookie sessions
     ...(options.headers as Record<string, string> | undefined),
   };
 
@@ -31,6 +34,7 @@ export async function apiFetch<T = any>(
   const res = await fetch(url, {
     ...options,
     headers,
+    credentials: 'same-origin',
   });
 
   if (!res.ok) {

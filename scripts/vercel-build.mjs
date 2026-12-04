@@ -38,13 +38,7 @@ fs.writeFileSync(
 );
 fs.writeFileSync(path.join(fnDir, 'package.json'), JSON.stringify({ type: 'module' }));
 
-const securityHeaders = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'X-Frame-Options': 'SAMEORIGIN',
-  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-};
+const securityHeaders = JSON.parse(fs.readFileSync(path.join(root, 'src/server/security-headers.json'), 'utf8'));
 
 fs.writeFileSync(
   path.join(out, 'config.json'),

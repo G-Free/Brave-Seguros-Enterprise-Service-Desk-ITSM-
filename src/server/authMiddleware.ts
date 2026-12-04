@@ -47,7 +47,7 @@ function envList(name: string): string[] {
 /** Emails that receive super_admin on first verified SSO login (bootstrap only). */
 export function initialAdminEmails(): string[] {
   const list = envList('INITIAL_ADMIN_EMAILS');
-  return list.length ? list : ['geiger.carlos15@gmail.com'];
+  return list.length ? list : ['admin@braveseguros.co.ao'];
 }
 
 /**
@@ -178,15 +178,34 @@ export async function resolveBearerToken(token: string): Promise<AuthenticatedUs
   return loadUserFromFirebase(decoded.uid, decoded.email, Boolean(decoded.email_verified), decoded.name);
 }
 
+export function readCookie(header: string | undefined, name: string): string {
+  if (!header) return '';
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > -1 && part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return '';
+}
+
 export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     await ensureSeeded();
     const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    let token = '';
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice('Bearer '.length).trim();
+    } else {
+      token = readCookie(req.headers.cookie, 'bs_session');
+      // CSRF: cookie-authenticated writes must carry a custom header (cannot be sent cross-site
+      // without a CORS preflight, which this API never grants) on top of SameSite=Strict.
+      if (token && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['x-requested-with'] !== 'XMLHttpRequest') {
+        return res.status(403).json({ error: 'Pedido bloqueado pela protecção CSRF.' });
+      }
+    }
+    if (!token) {
       return res.status(401).json({ error: 'Sessão não autenticada. Inicie sessão para continuar.' });
     }
 
-    const token = authHeader.slice('Bearer '.length).trim();
     const authUser = token ? await resolveBearerToken(token).catch(() => null) : null;
 
     if (!authUser) {

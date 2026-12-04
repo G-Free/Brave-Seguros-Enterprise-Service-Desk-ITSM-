@@ -3,16 +3,21 @@
 import crypto from 'node:crypto';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'geiger.carlos15@gmail.com';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@braveseguros.co.ao';
 const ADMIN_PWD = process.env.ADMIN_PASSWORD || 'Brave#Seguros-Admin-2026';
 let pass = 0, fail = 0;
 const check = (name, cond, extra = '') => {
   if (cond) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.log(`  ✗ ${name} ${extra}`); }
 };
-async function api(path, { method = 'GET', token, body, raw } = {}) {
+async function api(path, { method = 'GET', token, body, raw, headers = {} } = {}) {
   const res = await fetch(BASE + path, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Session-Transport': 'bearer', // automation clients receive the token in the body
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
     body: raw ?? (body ? JSON.stringify(body) : undefined),
   });
   let json = null; try { json = await res.json(); } catch {}
@@ -127,6 +132,40 @@ check('mudar palavra-passe exige a actual', pw.status === 400);
 await api('/api/auth/logout', { method: 'POST', token: l2.json.token });
 check('token revogado após logout', (await api('/api/auth/me', { token: l2.json.token })).status === 401);
 check('outras sessões também revogadas', (await api('/api/auth/me', { token: emp })).status === 401);
+
+console.log('[Sessão em cookie HttpOnly & CSRF]');
+const ck = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PWD }) });
+const setCookie = ck.headers.get('set-cookie') || '';
+const ckBody = await ck.json();
+check('login de browser define cookie HttpOnly SameSite=Strict', /bs_session=bs_/.test(setCookie) && /HttpOnly/i.test(setCookie) && /SameSite=Strict/i.test(setCookie));
+check('token não exposto ao JavaScript do browser', ckBody.ok === true && !ckBody.token);
+const cookie = setCookie.split(';')[0];
+check('sessão por cookie funciona', (await api('/api/auth/me', { headers: { Cookie: cookie, 'X-Session-Transport': '' } })).json?.user?.roleCode === 'super_admin');
+const csrf1 = await fetch(BASE + '/api/notifications/read-all', { method: 'POST', headers: { Cookie: cookie } });
+check('escrita por cookie sem X-Requested-With → 403 (CSRF)', csrf1.status === 403);
+const csrf2 = await fetch(BASE + '/api/notifications/read-all', { method: 'POST', headers: { Cookie: cookie, 'X-Requested-With': 'XMLHttpRequest' } });
+check('escrita por cookie com cabeçalho anti-CSRF → 200', csrf2.status === 200);
+
+console.log('[Validação Zod, paginação, numeração, cabeçalhos]');
+const adm2 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+check('tipo inválido rejeitado (title objecto) → 400', (await api('/api/tickets', { method: 'POST', token: adm2, body: { title: { $ne: 1 }, description: 'x', category: 'y' } })).status === 400);
+check('email inválido rejeitado → 400', (await api('/api/users', { method: 'POST', token: adm2, body: { email: 'nao-email', fullName: 'X Y', roleId: 1 } })).status === 400);
+const ml = await api('/api/users', { method: 'POST', token: adm2, body: { email: `mass.${stamp}@braveseguros.co.ao`, fullName: 'Mass Assign', roleId: role('employee').id, tokenVersion: 99, passwordHash: 'x', status: 'Activo' } });
+check('mass-assignment ignorado (campos não permitidos removidos)', ml.status === 201 && ml.json?.tokenVersion === 0);
+const pg = await api('/api/tickets?limit=2&offset=0', { token: adm2 });
+check('paginação limit=2 + X-Total-Count', Array.isArray(pg.json) && pg.json.length === 2 && Number(pg.headers.get('x-total-count')) > 2);
+const par = await Promise.all([1, 2, 3, 4].map((i) => api('/api/tickets', { method: 'POST', token: adm2, body: { title: `Concorrente ${i}`, description: 'x', category: 'Rede' } })));
+const nums = par.map((r) => r.json?.ticketNumber);
+check('numeração concorrente sem colisões (sequência Postgres)', par.every((r) => r.status === 201) && new Set(nums).size === 4, JSON.stringify(nums));
+const hub = await api('/api/hub/summary', { token: adm2 });
+check('hub agregado em SQL', hub.status === 200 && hub.json?.moduleMetrics?.['service-desk']?.count > 0);
+const h = await fetch(BASE + '/api/health');
+check('CSP presente', (h.headers.get('content-security-policy') || '').includes("object-src 'none'"));
+check('X-Request-Id presente', Boolean(h.headers.get('x-request-id')));
+const rlEmail = `rl.${stamp}@x.ao`;
+let last;
+for (let i = 0; i < 11; i++) last = await api('/api/auth/login', { method: 'POST', body: { email: rlEmail, password: 'x' } });
+check('rate limit partilhado por conta (11.º pedido → 429)', last.status === 429, String(last.status));
 
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

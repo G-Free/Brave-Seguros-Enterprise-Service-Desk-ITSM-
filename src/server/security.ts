@@ -193,12 +193,74 @@ export function redactSecrets<T>(value: T): T {
 }
 
 // ---------------------------------------------------------------------------
-// Lightweight fixed-window rate limiter (per instance). For multi-region
-// production use Vercel Firewall rate-limit rules or a shared store (Upstash).
+// Encryption at rest for integration secrets (AES-256-GCM)
+// SECRETS_ENCRYPTION_KEY = 32 bytes in hex (64 chars) or base64.
+// ---------------------------------------------------------------------------
+const ENC_PREFIX = 'enc:v1:';
+
+function encryptionKey(): Buffer | null {
+  const raw = process.env.SECRETS_ENCRYPTION_KEY || '';
+  if (!raw) return null;
+  const key = /^[0-9a-f]{64}$/i.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw, 'base64');
+  if (key.length !== 32) throw new Error('SECRETS_ENCRYPTION_KEY deve ter 32 bytes (64 hex).');
+  return key;
+}
+
+export function encryptSecret(plain: string): string {
+  if (!plain || plain.startsWith(ENC_PREFIX)) return plain;
+  const key = encryptionKey();
+  if (!key) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('SECRETS_ENCRYPTION_KEY é obrigatório em produção para guardar segredos de integração.');
+    }
+    return plain;
+  }
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ct = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  return `${ENC_PREFIX}${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${ct.toString('base64url')}`;
+}
+
+export function decryptSecret(value: string): string {
+  if (!value || !value.startsWith(ENC_PREFIX)) return value; // legacy plaintext
+  const key = encryptionKey();
+  if (!key) throw new Error('SECRETS_ENCRYPTION_KEY em falta: impossível decifrar segredos.');
+  const [ivB, tagB, ctB] = value.slice(ENC_PREFIX.length).split('.');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB, 'base64url'));
+  decipher.setAuthTag(Buffer.from(tagB, 'base64url'));
+  return Buffer.concat([decipher.update(Buffer.from(ctB, 'base64url')), decipher.final()]).toString('utf8');
+}
+
+export const SECRET_SETTING_FIELDS = ['outboundApiKey', 'inboundSecret', 'smtpPassword', 'inboundMailSecret'];
+
+export function sealSecretFields<T extends Record<string, unknown>>(obj: T): T {
+  const out: Record<string, unknown> = { ...obj };
+  for (const f of SECRET_SETTING_FIELDS) if (typeof out[f] === 'string' && out[f]) out[f] = encryptSecret(out[f] as string);
+  return out as T;
+}
+
+export function openSecretFields<T extends Record<string, unknown>>(obj: T): T {
+  const out: Record<string, unknown> = { ...obj };
+  for (const f of SECRET_SETTING_FIELDS) {
+    if (typeof out[f] === 'string' && out[f]) {
+      try {
+        out[f] = decryptSecret(out[f] as string);
+      } catch (err) {
+        console.error(`Falha ao decifrar ${f}:`, (err as Error).message);
+        out[f] = '';
+      }
+    }
+  }
+  return out as T;
+}
+
+// ---------------------------------------------------------------------------
+// Rate limiter shared across serverless instances (Postgres fixed window),
+// with an in-memory fallback if the database is unavailable.
 // ---------------------------------------------------------------------------
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
-export function rateLimitHit(key: string, limit: number, windowMs: number): boolean {
+function memoryRateLimitHit(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
   const bucket = rateBuckets.get(key);
   if (!bucket || bucket.resetAt < now) {
@@ -210,6 +272,27 @@ export function rateLimitHit(key: string, limit: number, windowMs: number): bool
   }
   bucket.count += 1;
   return bucket.count > limit;
+}
+
+export async function rateLimitHit(key: string, limit: number, windowMs: number): Promise<boolean> {
+  const hashedKey = crypto.createHash('sha256').update(key).digest('hex'); // no raw emails/IPs at rest
+  try {
+    const result = await db.execute(sql`
+      INSERT INTO rate_limits (key, count, reset_at)
+      VALUES (${hashedKey}, 1, now() + (${windowMs} * interval '1 millisecond'))
+      ON CONFLICT (key) DO UPDATE SET
+        count = CASE WHEN rate_limits.reset_at < now() THEN 1 ELSE rate_limits.count + 1 END,
+        reset_at = CASE WHEN rate_limits.reset_at < now() THEN EXCLUDED.reset_at ELSE rate_limits.reset_at END
+      RETURNING count`);
+    const count = Number((result as unknown as { rows: Array<{ count: number }> }).rows?.[0]?.count ?? 0);
+    if (Math.random() < 0.01) {
+      db.execute(sql`DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'`).catch(() => undefined);
+    }
+    return count > limit;
+  } catch (err) {
+    console.error('Rate limiter DB fallback:', (err as Error).message);
+    return memoryRateLimitHit(hashedKey, limit, windowMs);
+  }
 }
 
 // ITIL 4 Impact x Urgency Priority Matrix

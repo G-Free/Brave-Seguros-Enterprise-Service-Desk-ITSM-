@@ -1,0 +1,282 @@
+import { Router } from 'express';
+import { validate } from '../validation.ts';
+import {
+  db,
+  departments,
+  desc,
+  eq,
+  hasPermission,
+  nextYearCode,
+  notifications,
+  parseId,
+  recordAuditLog,
+  requireAuth,
+  requirePermission,
+  serviceRequests,
+  sql,
+  users,
+  sendMailViaGateway,
+  sendPage,
+  nextSeq,
+} from './shared.ts';
+import type { AuthRequest } from './shared.ts';
+
+export const router = Router();
+
+// ============================================================================
+// 8. MODULE 05 — SERVICE REQUESTS
+// ============================================================================
+
+router.get('/service-requests', requireAuth, requirePermission('service-requests', 'view'), async (req: AuthRequest, res) => {
+  const user = req.authUser!;
+  const where =
+    user.dataScope === 'own'
+      ? eq(serviceRequests.requesterId, user.id)
+      : user.dataScope === 'department' && user.departmentId
+      ? eq(serviceRequests.departmentId, user.departmentId)
+      : user.dataScope === 'department'
+      ? eq(serviceRequests.requesterId, user.id)
+      : undefined;
+  await sendPage(req, res, serviceRequests, desc(serviceRequests.createdAt), where);
+});
+
+router.post('/service-requests', validate('POST /service-requests'), requireAuth, requirePermission('service-requests', 'create'), async (req: AuthRequest, res) => {
+  try {
+    const body = req.body;
+    const user = req.authUser!;
+    if (!body.requestType) return res.status(400).json({ error: 'Tipo de pedido é obrigatório.' });
+
+    const total = (await nextSeq('service_requests')) - 1; // concurrency-safe numbering
+    const requestCode = nextYearCode('REQ', total + 103);
+
+    const targetDeptId = body.targetDepartmentId ? Number(body.targetDepartmentId) : user.departmentId;
+    const targetUserId = body.targetUserId ? Number(body.targetUserId) : null;
+    let targetUserName = '';
+    let targetDeptName = '';
+
+    if (targetUserId) {
+      const [tu] = await db.select().from(users).where(eq(users.id, targetUserId));
+      if (tu) targetUserName = tu.fullName;
+    }
+    if (targetDeptId) {
+      const [td] = await db.select().from(departments).where(eq(departments.id, targetDeptId));
+      if (td) targetDeptName = td.name;
+    }
+
+    const enrichedFormData: Record<string, string> = {
+      ...(body.formDataJson || {}),
+      'Origem do Pedido': 'Portal Corporativo',
+      ...(body.priority ? { Prioridade: String(body.priority) } : {}),
+      ...(targetUserName ? { 'Destinatário (Utilizador)': targetUserName } : {}),
+      ...(targetDeptName ? { 'Área / Departamento Destino': targetDeptName } : {}),
+    };
+
+    const [created] = await db
+      .insert(serviceRequests)
+      .values({
+        requestCode,
+        catalogItemId: body.catalogItemId ? Number(body.catalogItemId) : null,
+        requesterId: user.id,
+        requesterName: user.fullName,
+        departmentId: targetDeptId,
+        requestType: body.requestType,
+        formDataJson: enrichedFormData,
+        approvalStatus: 'Pendente',
+        fulfillmentStatus: 'Em Fila',
+        workflowStage: targetUserName
+          ? `Encaminhado para ${targetUserName}`
+          : targetDeptName
+          ? `Aprovação · ${targetDeptName}`
+          : 'Aprovação do Responsável',
+      })
+      .returning();
+
+    if (targetUserId) {
+      await db.insert(notifications).values({
+        userId: targetUserId,
+        channel: 'In-App',
+        eventType: 'Novo Pedido Submetido',
+        title: `Pedido ${created.requestCode} atribuído a si`,
+        message: `${user.fullName} submeteu "${created.requestType}" para a sua análise.`,
+        linkModule: 'service-requests',
+        linkEntityId: created.requestCode,
+        isRead: false,
+      });
+    }
+
+    await recordAuditLog({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.roleName,
+      operation: 'CREATE',
+      entityType: 'ServiceRequest',
+      entityId: created.requestCode,
+    });
+
+    res.status(201).json(created);
+  } catch (err) {
+    console.error('POST service request error:', err);
+    res.status(500).json({ error: 'Erro ao submeter pedido de serviço.' });
+  }
+});
+
+router.post('/service-requests/:id/forward', validate('POST /service-requests/:id/forward'), requireAuth, requirePermission('service-requests', 'edit'), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+
+    const [existing] = await db.select().from(serviceRequests).where(eq(serviceRequests.id, id));
+    if (!existing) return res.status(404).json({ error: 'Pedido não encontrado.' });
+
+    const { targetUserId, targetDepartmentId, note, notifyByEmail } = req.body as {
+      targetUserId?: number | string | null;
+      targetDepartmentId?: number | string | null;
+      note?: string;
+      notifyByEmail?: boolean;
+    };
+
+    if (!targetUserId && !targetDepartmentId) {
+      return res.status(400).json({ error: 'Seleccione pelo menos um utilizador ou uma área/departamento de destino.' });
+    }
+
+    const parsedUserId = targetUserId ? Number(targetUserId) : null;
+    const parsedDeptId = targetDepartmentId ? Number(targetDepartmentId) : existing.departmentId;
+
+    let targetUser: typeof users.$inferSelect | undefined;
+    if (parsedUserId) {
+      const [u] = await db.select().from(users).where(eq(users.id, parsedUserId));
+      if (!u) return res.status(404).json({ error: 'Utilizador de destino não encontrado.' });
+      targetUser = u;
+    }
+
+    let targetDept: typeof departments.$inferSelect | undefined;
+    if (parsedDeptId) {
+      const [d] = await db.select().from(departments).where(eq(departments.id, parsedDeptId));
+      if (!d) return res.status(404).json({ error: 'Área/departamento de destino não encontrado.' });
+      targetDept = d;
+    }
+
+    const actor = req.authUser!;
+    const prevData = existing.formDataJson || {};
+    const prevHistory = prevData['Histórico de Encaminhamentos'] ? `${prevData['Histórico de Encaminhamentos']}\n` : '';
+    const destLabel = [targetUser?.fullName, targetDept?.name].filter(Boolean).join(' · ');
+    const stamp = new Date().toLocaleString('pt-PT');
+    const historyLine = `[${stamp}] ${actor.fullName} submeteu para ${destLabel}${note ? ` — "${note.trim()}"` : ''}`;
+
+    const nextFormData: Record<string, string> = {
+      ...prevData,
+      ...(targetUser ? { 'Destinatário (Utilizador)': targetUser.fullName, 'Destinatário Email': targetUser.email } : {}),
+      ...(targetDept ? { 'Área / Departamento Destino': targetDept.name } : {}),
+      ...(note?.trim() ? { 'Nota de Encaminhamento': note.trim() } : {}),
+      'Último Encaminhamento': `${stamp} por ${actor.fullName}`,
+      'Histórico de Encaminhamentos': `${prevHistory}${historyLine}`,
+    };
+
+    const [updated] = await db
+      .update(serviceRequests)
+      .set({
+        departmentId: parsedDeptId,
+        workflowStage: `Submetido para ${destLabel}`,
+        formDataJson: nextFormData,
+      })
+      .where(eq(serviceRequests.id, id))
+      .returning();
+
+    await db.insert(notifications).values({
+      userId: targetUser?.id ?? null,
+      channel: notifyByEmail ? 'In-App + Email' : 'In-App',
+      eventType: 'Encaminhamento de Pedido',
+      title: `Pedido ${existing.requestCode} submetido para ${destLabel}`,
+      message: `${actor.fullName} encaminhou "${existing.requestType}"${note ? `: ${note.trim()}` : '.'}`,
+      linkModule: 'service-requests',
+      linkEntityId: existing.requestCode,
+      isRead: false,
+    });
+
+    await recordAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.roleName,
+      operation: 'FORWARD_REQUEST',
+      entityType: 'ServiceRequest',
+      entityId: existing.requestCode,
+      newValue: {
+        targetUser: targetUser?.email || null,
+        targetDepartment: targetDept?.name || null,
+        note: note || '',
+        notifyByEmail: Boolean(notifyByEmail),
+      },
+    });
+
+    if (notifyByEmail && targetUser?.email) {
+      const delivery = await sendMailViaGateway({
+        to: targetUser.email,
+        subject: `[Brave Service Desk] Pedido ${existing.requestCode} encaminhado para si`,
+        text: `Olá ${targetUser.fullName},\n\n${actor.fullName} encaminhou-lhe o pedido ${existing.requestCode} (${existing.requestType}).\n${note ? `\nNota: ${note}\n` : ''}\nAceda ao Service Desk para dar seguimento.`,
+      });
+      await recordAuditLog({
+        result: delivery.delivered ? 'Sucesso' : 'Registado',
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.roleName,
+        operation: 'EMAIL_OUTBOUND',
+        entityType: 'EmailGateway',
+        entityId: targetUser.email,
+        newValue: {
+          to: targetUser.email,
+          subject: `[Brave Service Desk] Pedido ${existing.requestCode} encaminhado para si`,
+          requestCode: existing.requestCode,
+        },
+      });
+    }
+
+    res.json(updated);
+  } catch (err) {
+    console.error('POST forward service request error:', err);
+    res.status(500).json({ error: 'Erro ao encaminhar pedido para o utilizador ou área.' });
+  }
+});
+
+router.patch('/service-requests/:id', validate('PATCH /service-requests/:id'), requireAuth, requirePermission('service-requests', 'edit'), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const [existing] = await db.select().from(serviceRequests).where(eq(serviceRequests.id, id));
+    if (!existing) return res.status(404).json({ error: 'Pedido não encontrado.' });
+
+    const body = req.body;
+    if (body.approvalStatus && !hasPermission(req.authUser!.permissions, 'service-requests', 'approve') && req.authUser!.roleCode !== 'super_admin') {
+      return res.status(403).json({ error: 'Permissão de aprovação necessária para aprovar pedidos.' });
+    }
+
+    // Rule: prevent execution until approved
+    if (body.fulfillmentStatus === 'Concluído' && (body.approvalStatus ?? existing.approvalStatus) !== 'Aprovado') {
+      return res.status(409).json({ error: 'Regra de negócio: o pedido requer aprovação antes da execução/conclusão.' });
+    }
+
+    const [updated] = await db
+      .update(serviceRequests)
+      .set({
+        approvalStatus: body.approvalStatus ?? existing.approvalStatus,
+        approverName: body.approvalStatus ? req.authUser!.fullName : existing.approverName,
+        fulfillmentStatus: body.fulfillmentStatus ?? existing.fulfillmentStatus,
+        workflowStage: body.workflowStage ?? existing.workflowStage,
+      })
+      .where(eq(serviceRequests.id, id))
+      .returning();
+
+    await recordAuditLog({
+      actorId: req.authUser!.id,
+      actorEmail: req.authUser!.email,
+      actorRole: req.authUser!.roleName,
+      operation: body.approvalStatus ? 'APPROVE' : 'UPDATE',
+      entityType: 'ServiceRequest',
+      entityId: existing.requestCode,
+    });
+
+    res.json(updated);
+  } catch (err) {
+    console.error('PATCH service request error:', err);
+    res.status(500).json({ error: 'Erro ao actualizar pedido.' });
+  }
+});

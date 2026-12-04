@@ -622,3 +622,10 @@ export const ticketHistoryRelations = relations(ticketHistory, ({ one }) => ({
 export const projectTasksRelations = relations(projectTasks, ({ one }) => ({
   project: one(projects, { fields: [projectTasks.projectId], references: [projects.id] }),
 }));
+
+// Shared fixed-window rate limiter (keys are SHA-256 hashes)
+export const rateLimits = pgTable('rate_limits', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull().default(0),
+  resetAt: timestamp('reset_at', { withTimezone: true }).notNull(),
+});

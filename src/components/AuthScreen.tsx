@@ -88,6 +88,7 @@ export const AuthScreen: React.FC<{
     setLoading(true);
     try {
       const res = await apiFetch<{
+        ok?: boolean;
         token?: string;
         mfaRequired?: boolean;
         message?: string;
@@ -108,8 +109,8 @@ export const AuthScreen: React.FC<{
         return;
       }
 
-      if (res.token) {
-        setAuthToken(res.token);
+      if (res.ok || res.token) {
+        setAuthToken(res.token); // no-op for local sessions (HttpOnly cookie)
         await onAuthenticated();
       }
     } catch (err: any) {

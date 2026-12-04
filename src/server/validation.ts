@@ -1,0 +1,154 @@
+import { z, ZodTypeAny } from 'zod';
+import type { NextFunction, Request, Response } from 'express';
+
+/**
+ * Request-body validation (Zod).
+ * - Unknown keys are STRIPPED (blocks mass-assignment of columns such as passwordHash, tokenVersion, roleId…)
+ * - Every field is type- and size-checked; strict schemas for security-sensitive endpoints.
+ */
+const MAX_TEXT = 20_000;
+const text = (max = MAX_TEXT) => z.string().max(max);
+const short = text(300);
+const email = z.string().trim().toLowerCase().email().max(254);
+const idLike = z.union([z.number().int().nonnegative(), z.string().regex(/^\d{0,12}$/), z.null()]);
+const numLike = z.union([z.number().finite(), z.string().regex(/^-?\d{1,15}(\.\d{1,6})?$/), z.literal('')]);
+const boolLike = z.union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')]);
+const jsonLike = z.union([z.array(z.unknown()).max(500), z.record(z.unknown())]);
+const scalar = z.union([text(), z.number().finite(), z.boolean(), z.null()]);
+
+const BOOL_FIELDS = new Set([
+  'remember', 'isMajor', 'isInternal', 'approvalRequired', 'isMilestone', 'helpful', 'mfaEnabled', 'active',
+  'businessHoursOnly', 'slaPaused', 'enabled', 'autoForwardNewRequests', 'includeAllDetails', 'rotateInboundSecret',
+  'smtpEnabled', 'notifyOnCreate', 'notifyOnForward', 'notifyOnApprove', 'inboundEnabled', 'autoReplyEnabled',
+  'rotateInboundMailSecret', 'testSmtpConnection', 'notifyByEmail',
+]);
+const NUM_FIELDS = new Set([
+  'acquisitionValue', 'availabilityPct', 'cpuLoad', 'memoryLoad', 'latencyMs', 'performanceScore', 'contractValue',
+  'actualAmount', 'budgetAmount', 'roiPercent', 'likelihood', 'budget', 'progressPct', 'firstResponseMinutes',
+  'resolutionMinutes', 'escalationPercent', 'satisfactionScore', 'smtpPort', 'inboundPort',
+]);
+const JSON_FIELDS = new Set(['fiveWhysJson', 'ishikawaJson', 'linkedIncidentIds', 'formDataJson', 'notificationPrefs', 'permissionsJson', 'value', 'timelineEntry', 'history', 'attachments', 'context']);
+const LONG_FIELDS = new Set(['description', 'content', 'body', 'bodyText', 'message', 'implementationPlan', 'rollbackPlan', 'impactAnalysis', 'postIncidentReport', 'recoveryPlan', 'commPlan', 'remediationPlan', 'executionNotes', 'controlDescription', 'mitigationPlan', 'summary', 'note', 'resolutionSummary', 'rootCause']);
+
+function fieldSchema(name: string): ZodTypeAny {
+  if (BOOL_FIELDS.has(name)) return boolLike;
+  if (NUM_FIELDS.has(name)) return numLike;
+  if (name === 'impact') return z.union([short, z.number().int().min(1).max(5)]); // ticket text OR risk 1-5
+  if (JSON_FIELDS.has(name)) return z.union([jsonLike, text(), z.null()]);
+  if (/Id$/.test(name)) return idLike;
+  if (LONG_FIELDS.has(name)) return z.union([text(50_000), z.null()]);
+  return scalar;
+}
+
+function generic(fields: string[]) {
+  return z.object(Object.fromEntries(fields.map((f) => [f, fieldSchema(f).optional()]))).strip();
+}
+
+const pwd = z.string().min(1).max(128);
+const totp = z.string().regex(/^\d{6}$/, 'Código de 6 dígitos.');
+const prefs = z.object({ inApp: z.boolean(), email: z.boolean(), teams: z.boolean(), slaAlerts: z.boolean(), approvals: z.boolean() }).partial();
+const permissions = z.record(z.string().max(64), z.array(z.string().max(32)).max(20)).refine((p) => Object.keys(p).length <= 64);
+
+/** Strict schemas for security-sensitive endpoints. */
+const STRICT: Record<string, ZodTypeAny> = {
+  'POST /auth/bootstrap-admin': z.object({ email, password: pwd, setupToken: z.string().max(200).optional() }).strip(),
+  'POST /auth/login': z.object({ email: z.string().max(254), password: pwd, mfaCode: z.string().max(10).optional(), remember: z.boolean().optional() }).strip(),
+  'POST /auth/demo-login': z.object({ userId: z.coerce.number().int().positive() }).strip(),
+  'POST /auth/recover-password': z.object({ email: z.string().max(254) }).strip(),
+  'PATCH /auth/preferences': z.object({ notificationPrefs: prefs.optional(), newPassword: z.string().max(128).optional(), currentPassword: z.string().max(128).optional() }).strip(),
+  'POST /auth/mfa/confirm': z.object({ code: totp }).strip(),
+  'POST /auth/mfa/disable': z.object({ code: z.string().max(10).optional() }).strip(),
+  'POST /users': z.object({
+    email, fullName: z.string().trim().min(2).max(120), roleId: idLike, departmentId: idLike.optional(), teamId: idLike.optional(),
+    jobTitle: short.optional(), mfaEnabled: boolLike.optional(), initialPassword: z.string().max(128).optional(),
+  }).strip(),
+  'PATCH /users/:id': z.object({
+    roleId: idLike.optional(), departmentId: idLike.optional(), mfaEnabled: boolLike.optional(),
+    status: z.enum(['Activo', 'Bloqueado', 'Desactivado', 'Suspenso']).optional(),
+  }).strip(),
+  'POST /roles': z.object({
+    name: z.string().trim().min(2).max(80), code: z.string().regex(/^[a-z0-9_]{2,40}$/).optional(), description: short.optional(),
+    dataScope: z.enum(['own', 'department', 'all']).optional(), permissionsJson: permissions.optional(),
+  }).strip(),
+  'POST /tickets': generic(['assetId', 'assigneeId', 'assigneeName', 'departmentId', 'relatedTicketId', 'requesterName', 'serviceId', 'subcategory', 'supportGroup', 'teamId', 'type', 'urgency', 'impact']).extend({
+    title: z.string().trim().min(3).max(300), description: z.string().trim().min(1).max(50_000), category: z.string().trim().min(1).max(120),
+  }),
+  'POST /tickets/:id/comments': z.object({
+    body: z.string().trim().min(1).max(10_000), isInternal: boolLike.optional(), attachmentName: z.string().max(255).nullable().optional(), attachmentSize: z.string().max(40).nullable().optional(),
+  }).strip(),
+  'POST /integrations-hub/send-email': z.object({ to: email, subject: z.string().max(300).optional(), body: z.string().max(50_000).optional(), testSmtpConnection: z.boolean().optional() }).strip(),
+  'POST /integrations-hub/outbound-dispatch': z.object({ serviceRequestId: idLike.optional(), customUrl: z.string().url().max(2048).optional().or(z.literal('')) }).strip(),
+  'POST /integrations/inbound-request': z.record(z.unknown()).refine((o) => Object.keys(o).length <= 100, 'Payload demasiado grande.'),
+  'POST /integrations/inbound-email': z.object({
+    fromEmail: email, fromName: z.string().max(200).optional(), subject: z.string().trim().min(1).max(500),
+    bodyText: z.string().max(100_000).optional(), attachments: z.array(z.string().max(300)).max(50).optional(),
+  }).strip(),
+  'POST /chat': z.object({
+    message: z.string().trim().min(1).max(4000),
+    history: z.array(z.object({ role: z.enum(['user', 'model']), text: z.string().max(4000) })).max(20).optional(),
+  }).strip(),
+  'PATCH /admin/settings/:key': z.object({ value: z.unknown(), category: short.optional() }).strip(),
+};
+
+/** Fields read by each write endpoint (generated from the handlers, kept in sync by tests). */
+const FIELDS: Record<string, string[]> = {
+  'POST /admin/workflows': ['actionExpr', 'conditionExpr', 'description', 'name', 'triggerEntity'],
+  'POST /admin/departments': ['branch', 'code', 'costCenter', 'managerName', 'name', 'unit'],
+  'POST /assets': ['acquisitionDate', 'acquisitionValue', 'assetTag', 'brand', 'category', 'currency', 'departmentId', 'ipAddress', 'lifecycleStage', 'location', 'macAddress', 'model', 'name', 'ownerUserId', 'serialNumber', 'status', 'vendorId', 'warrantyEnd'],
+  'PATCH /assets/:id': ['lifecycleStage', 'location', 'maintenanceNote', 'ownerUserId', 'status'],
+  'POST /cmdb/items': ['ciCode', 'ciType', 'criticality', 'environment', 'name', 'operationalStatus', 'ownerName', 'version'],
+  'POST /cmdb/relationships': ['impactWeight', 'notes', 'relationshipType', 'sourceCiId', 'targetCiId'],
+  'PATCH /cmdb/items/:id': ['criticality', 'environment', 'operationalStatus', 'version'],
+  'PATCH /integrations-hub/external-sd': ['authHeaderName', 'authMode', 'autoForwardNewRequests', 'defaultDepartmentId', 'enabled', 'includeAllDetails', 'outboundApiKey', 'outboundMethod', 'outboundUrl', 'partnerName', 'rotateInboundSecret'],
+  'PATCH /integrations-hub/email': ['allowedSenderDomains', 'autoReplyEnabled', 'defaultDepartmentId', 'defaultRequestType', 'inboundEnabled', 'inboundHost', 'inboundMailbox', 'inboundPort', 'inboundProtocol', 'notifyOnApprove', 'notifyOnCreate', 'notifyOnForward', 'rotateInboundMailSecret', 'senderEmail', 'senderName', 'smtpEnabled', 'smtpEncryption', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpUser'],
+  'POST /incidents': ['commPlan', 'commanderName', 'description', 'impactAnalysis', 'isMajor', 'recoveryPlan', 'serviceId', 'severity', 'teamsInvolved', 'ticketId', 'title'],
+  'PATCH /incidents/:id': ['commPlan', 'isMajor', 'knownError', 'postIncidentReport', 'recoveryPlan', 'severity', 'status', 'timelineEntry'],
+  'POST /problems': ['category', 'description', 'fiveWhysJson', 'ishikawaJson', 'knownErrorCode', 'linkedIncidentIds', 'ownerName', 'priority', 'remediationPlan', 'rootCause', 'serviceId', 'status', 'title', 'workaround'],
+  'PATCH /problems/:id': ['effectivenessRating', 'fiveWhysJson', 'ishikawaJson', 'knownErrorCode', 'remediationPlan', 'rootCause', 'status', 'workaround'],
+  'POST /changes': ['cabMembers', 'changeType', 'description', 'impactAnalysis', 'implementationPlan', 'maintenanceWindow', 'riskLevel', 'rollbackPlan', 'scheduledEnd', 'scheduledStart', 'serviceId', 'title'],
+  'PATCH /changes/:id': ['businessApproval', 'cabStatus', 'executionNotes', 'postValidation', 'status', 'technicalApproval'],
+  'POST /knowledge': ['accessLevel', 'category', 'content', 'editorialStatus', 'reviewDate', 'summary', 'tags', 'title'],
+  'POST /knowledge/:id/vote': ['helpful'],
+  'PATCH /knowledge/:id': ['editorialStatus'],
+  'POST /service-catalog': ['approvalRequired', 'availabilityHours', 'category', 'code', 'criticality', 'dependenciesText', 'description', 'name', 'ownerName', 'publicationStatus', 'requirements'],
+  'POST /it-operations': ['availabilityPct', 'capacityNote', 'cpuLoad', 'latencyMs', 'maintenanceWindow', 'memoryLoad', 'status', 'targetName', 'targetType'],
+  'PATCH /it-operations/:id': ['alertMessage', 'lastIntervention', 'status'],
+  'POST /vendors': ['category', 'contactEmail', 'contactName', 'contactPhone', 'name', 'performanceScore', 'taxId'],
+  'POST /contracts': ['contractValue', 'contractualSla', 'currency', 'endDate', 'servicesCovered', 'startDate', 'status', 'title', 'vendorId'],
+  'PATCH /contracts/:id': ['contractualSla', 'endDate', 'status'],
+  'POST /financial': ['actualAmount', 'budgetAmount', 'category', 'currency', 'departmentId', 'description', 'fiscalPeriod', 'recordType', 'roiPercent', 'varianceNotes'],
+  'POST /risks': ['category', 'controlDescription', 'dueDate', 'evidenceRef', 'framework', 'impact', 'likelihood', 'mitigationPlan', 'ownerName', 'status', 'title'],
+  'PATCH /risks/:id': ['evidenceRef', 'impact', 'likelihood', 'mitigationPlan', 'status'],
+  'POST /projects': ['budget', 'currency', 'endDate', 'linkedRefs', 'managerName', 'name', 'objective', 'startDate', 'status', 'teamName'],
+  'POST /projects/:id/tasks': ['assigneeName', 'dueDate', 'isMilestone', 'priority', 'startDate', 'status', 'title'],
+  'PATCH /tasks/:id': ['progressPct', 'status'],
+  'PATCH /tickets/:id': ['assigneeId', 'assigneeName', 'description', 'duplicateOfId', 'impact', 'priority', 'resolutionSummary', 'rootCause', 'satisfactionScore', 'slaPaused', 'status', 'supportGroup', 'title', 'urgency'],
+  'POST /service-requests': ['catalogItemId', 'formDataJson', 'priority', 'requestType', 'targetDepartmentId', 'targetUserId'],
+  'POST /service-requests/:id/forward': ['note', 'notifyByEmail', 'targetDepartmentId', 'targetUserId'],
+  'PATCH /service-requests/:id': ['approvalStatus', 'fulfillmentStatus', 'workflowStage'],
+  'POST /sla-policies': ['businessHoursOnly', 'calendarName', 'category', 'escalationPercent', 'firstResponseMinutes', 'name', 'priority', 'requestType', 'resolutionMinutes'],
+  'PATCH /sla-policies/:id': ['active', 'firstResponseMinutes', 'resolutionMinutes'],
+  'POST /triage': ['description', 'title'],
+  'POST /rca': ['context', 'description', 'title'],
+};
+
+export const SCHEMAS: Record<string, ZodTypeAny> = {
+  ...Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, generic(f)])),
+  ...STRICT,
+};
+
+/** Express middleware: validates and replaces req.body with the parsed (stripped) value. */
+export function validate(routeKey: string) {
+  const schema = SCHEMAS[routeKey] ?? z.object({}).strip();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return res.status(400).json({
+        error: `Dados inválidos${issue?.path?.length ? ` em "${issue.path.join('.')}"` : ''}: ${issue?.message || 'formato incorrecto'}.`,
+      });
+    }
+    req.body = parsed.data;
+    next();
+  };
+}

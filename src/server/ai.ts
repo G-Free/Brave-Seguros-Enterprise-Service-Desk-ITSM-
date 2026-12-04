@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { Router } from 'express';
+import { validate } from './validation.ts';
 import { desc, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
@@ -29,7 +30,7 @@ function getAiClient(): GoogleGenAI {
 
 export const aiRouter = Router();
 
-aiRouter.post('/triage', requireAuth, requirePermission('ai-assistant', 'create'), async (req: AuthRequest, res) => {
+aiRouter.post('/triage', validate('POST /triage'), requireAuth, requirePermission('ai-assistant', 'create'), async (req: AuthRequest, res) => {
   try {
     const { title, description } = req.body as { title?: string; description?: string };
     if (!title && !description) {
@@ -106,7 +107,7 @@ Devolve uma recomendação estruturada de triagem ITIL 4. Lembra-te: nunca execu
   }
 });
 
-aiRouter.post('/rca', requireAuth, requirePermission('ai-assistant', 'create'), async (req: AuthRequest, res) => {
+aiRouter.post('/rca', validate('POST /rca'), requireAuth, requirePermission('ai-assistant', 'create'), async (req: AuthRequest, res) => {
   try {
     const { title, description, context } = req.body as {
       title?: string;
@@ -141,7 +142,7 @@ aiRouter.post('/rca', requireAuth, requirePermission('ai-assistant', 'create'), 
   }
 });
 
-aiRouter.post('/executive-brief', requireAuth, requirePermission('ai-assistant', 'view'), async (req: AuthRequest, res) => {
+aiRouter.post('/executive-brief', validate('POST /executive-brief'), requireAuth, requirePermission('ai-assistant', 'view'), async (req: AuthRequest, res) => {
   try {
     const user = req.authUser!;
     const ai = getAiClient();
@@ -188,7 +189,7 @@ ${allRisks.map((r) => `- ${r.riskCode} | ${r.exposureLevel} | ${r.title}`).join(
   }
 });
 
-aiRouter.post('/chat', requireAuth, requirePermission('ai-assistant', 'create'), async (req: AuthRequest, res) => {
+aiRouter.post('/chat', validate('POST /chat'), requireAuth, requirePermission('ai-assistant', 'create'), async (req: AuthRequest, res) => {
   try {
     const user = req.authUser!;
     const { message, history } = req.body as {
