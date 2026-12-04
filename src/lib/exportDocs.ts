@@ -1,5 +1,5 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { jsPDF } from 'jspdf';
+import { autoTable } from 'jspdf-autotable';
 import QRCode from 'qrcode';
 import * as XLSX from 'xlsx';
 
@@ -55,13 +55,13 @@ export async function exportCorporatePdf(payload: DocumentExportPayload): Promis
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
+  doc.setFontSize(14);
   doc.text('BRAVE SEGUROS • ENTERPRISE SERVICE DESK', 40, 34);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(203, 213, 225);
-  doc.text(payload.title, 40, 54);
+  doc.text(payload.title.slice(0, 82), 40, 54);
   doc.text(`Ref: ${payload.reference}   |   Emitido em: ${issuedAt}`, 40, 70);
 
   // QR Code top-right
@@ -82,22 +82,29 @@ export async function exportCorporatePdf(payload: DocumentExportPayload): Promis
     autoTable(doc, {
       startY: yPos,
       head: [['Indicador / Campo', 'Valor']],
-      body: payload.summaryPairs.map((p) => [p.label, p.value]),
+      body: payload.summaryPairs.map((p) => [String(p.label ?? ''), String(p.value ?? '—')]),
       theme: 'grid',
       headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 9 },
-      styles: { fontSize: 8.5, cellPadding: 5 },
+      styles: { fontSize: 8.5, cellPadding: 5, overflow: 'linebreak' },
       margin: { left: 40, right: 40 },
     });
-    yPos = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 18;
+    const lastTbl = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable;
+    yPos = (lastTbl?.finalY ?? yPos + 40) + 18;
   }
+
+  const safeCols = payload.columns.length > 0 ? payload.columns : ['Informação'];
+  const tableBody =
+    payload.rows.length > 0
+      ? payload.rows.map((r) => safeCols.map((_, i) => String(r[i] ?? '—')))
+      : [safeCols.map((_, i) => (i === 0 ? 'Sem registos para exportar' : '—'))];
 
   autoTable(doc, {
     startY: yPos,
-    head: [payload.columns],
-    body: payload.rows.map((r) => r.map((c) => String(c ?? '—'))),
+    head: [safeCols],
+    body: tableBody,
     theme: 'striped',
     headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 8.5 },
-    styles: { fontSize: 8, cellPadding: 4.5 },
+    styles: { fontSize: 8, cellPadding: 4.5, overflow: 'linebreak' },
     margin: { left: 40, right: 40, bottom: 72 },
     didDrawPage: (data) => {
       const pageHeight = doc.internal.pageSize.getHeight();
@@ -112,7 +119,17 @@ export async function exportCorporatePdf(payload: DocumentExportPayload): Promis
     },
   });
 
-  doc.save(`${payload.reference.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+  const fileName = `${payload.reference.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+  const pdfBlob = doc.output('blob');
+  const blobUrl = URL.createObjectURL(pdfBlob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+
   return { sha256 };
 }
 

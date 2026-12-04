@@ -70,21 +70,29 @@ export const DocumentPreviewModal: React.FC<{
     try {
       const { sha256 } = await exportCorporatePdf(filteredPayload);
       onNotify('success', 'PDF Corporativo exportado', `Integridade SHA-256: ${sha256.slice(0, 16)}...`);
-    } catch {
-      onNotify('error', 'Erro na exportação PDF');
+    } catch (err: any) {
+      onNotify('error', 'Erro na exportação PDF', err?.message || 'Não foi possível gerar o ficheiro PDF.');
     } finally {
       setExporting(false);
     }
   };
 
   const handleExcel = () => {
-    exportCorporateExcel(filteredPayload);
-    onNotify('success', 'Ficheiro Excel (.xlsx) exportado');
+    try {
+      exportCorporateExcel(filteredPayload);
+      onNotify('success', 'Ficheiro Excel (.xlsx) exportado');
+    } catch (err: any) {
+      onNotify('error', 'Erro na exportação Excel', err?.message);
+    }
   };
 
   const handleCsv = () => {
-    exportCorporateCsv(filteredPayload);
-    onNotify('success', 'Ficheiro CSV exportado');
+    try {
+      exportCorporateCsv(filteredPayload);
+      onNotify('success', 'Ficheiro CSV exportado');
+    } catch (err: any) {
+      onNotify('error', 'Erro na exportação CSV', err?.message);
+    }
   };
 
   return (

@@ -426,6 +426,7 @@ export const ProblemManagementModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'history', 'reports']}
       createLabel="Registar Problema"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -438,9 +439,29 @@ export const ProblemManagementModule: React.FC<{
         })
       }
     >
-      {tab !== 'create' ? (
+      {tab === 'reports' ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 text-xs">
+          <h3 className="text-sm font-bold text-slate-900">Relatório de Problemas & Base KEDB</h3>
+          <p className="text-slate-600">Exporte a matriz completa de causa-raiz e erros conhecidos em PDF, Excel ou CSV.</p>
+          <button
+            type="button"
+            onClick={() =>
+              onOpenExport({
+                title: 'Relatório de Problemas & Erros Conhecidos (KEDB)',
+                reference: `REL-PRB-${new Date().toISOString().slice(0, 10)}`,
+                issuedBy: user.fullName,
+                columns: ['Código', 'Título', 'Erro Conhecido', 'Causa-Raiz', 'Estado'],
+                rows: rows.map((r) => [r.problemCode, r.title, r.knownErrorCode || '—', r.rootCause || '—', r.status]),
+              })
+            }
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
+          >
+            Abrir Pré-Visualização de Relatório
+          </button>
+        </div>
+      ) : tab !== 'create' ? (
         <DataTable
-          rows={rows}
+          rows={tab === 'history' ? rows.filter((r) => r.status === 'Resolvido') : rows}
           loading={loading}
           columns={[
             { key: 'code', label: 'Código', render: (r) => <span className="font-mono font-bold">{r.problemCode}</span> },
@@ -551,10 +572,58 @@ export const ProblemManagementModule: React.FC<{
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
-                <p><strong>Causa-Raiz:</strong> {selected.rootCause || 'Em apuramento'}</p>
-                <p><strong>Workaround:</strong> {selected.workaround || 'Nenhum registado'}</p>
-                <p><strong>Plano de Remediação:</strong> {selected.remediationPlan || 'Em elaboração'}</p>
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <p className="font-bold text-slate-900">Causa-Raiz, Workaround & Remediação</p>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Causa-Raiz</label>
+                  <input
+                    value={selected.rootCause || ''}
+                    onChange={(e) => setSelected({ ...selected, rootCause: e.target.value })}
+                    placeholder="Descreva a causa-raiz apurada..."
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Workaround (Contorno)</label>
+                  <input
+                    value={selected.workaround || ''}
+                    onChange={(e) => setSelected({ ...selected, workaround: e.target.value })}
+                    placeholder="Procedimento temporário..."
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Plano de Remediação</label>
+                  <input
+                    value={selected.remediationPlan || ''}
+                    onChange={(e) => setSelected({ ...selected, remediationPlan: e.target.value })}
+                    placeholder="Acção definitiva..."
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const up = await apiFetch(`/api/problems/${selected.id}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                          rootCause: selected.rootCause,
+                          workaround: selected.workaround,
+                          remediationPlan: selected.remediationPlan,
+                        }),
+                      });
+                      setSelected(up);
+                      onNotify('success', 'Análise de Problema guardada');
+                      load();
+                    } catch (e: any) {
+                      onNotify('error', 'Erro ao guardar análise', e.message);
+                    }
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+                >
+                  Guardar Análise Técnica
+                </button>
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -563,12 +632,17 @@ export const ProblemManagementModule: React.FC<{
                     key={st}
                     type="button"
                     onClick={async () => {
-                      const up = await apiFetch(`/api/problems/${selected.id}`, {
-                        method: 'PATCH',
-                        body: JSON.stringify({ status: st }),
-                      });
-                      setSelected(up);
-                      load();
+                      try {
+                        const up = await apiFetch(`/api/problems/${selected.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ status: st }),
+                        });
+                        setSelected(up);
+                        onNotify('success', `Problema actualizado para "${st}"`);
+                        load();
+                      } catch (e: any) {
+                        onNotify('error', 'Erro ao actualizar problema', e.message);
+                      }
                     }}
                     className={`px-3 py-1.5 rounded-lg border font-semibold ${
                       selected.status === st ? 'bg-slate-900 text-white' : 'bg-white border-slate-200'
@@ -671,6 +745,7 @@ export const ChangeManagementModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'approvals', 'history', 'reports']}
       createLabel="Submeter RFC"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -683,9 +758,35 @@ export const ChangeManagementModule: React.FC<{
         })
       }
     >
-      {tab !== 'create' ? (
+      {tab === 'reports' ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 text-xs">
+          <h3 className="text-sm font-bold text-slate-900">Relatório de Mudanças & Comité CAB</h3>
+          <p className="text-slate-600">Exporte o registo completo de RFCs, aprovações técnicas/negócio e janelas de manutenção.</p>
+          <button
+            type="button"
+            onClick={() =>
+              onOpenExport({
+                title: 'Relatório de Gestão de Mudanças & CAB',
+                reference: `REL-CHG-${new Date().toISOString().slice(0, 10)}`,
+                issuedBy: user.fullName,
+                columns: ['RFC', 'Título', 'Tipo', 'Risco', 'CAB', 'Janela', 'Estado'],
+                rows: rows.map((r) => [r.rfcCode, r.title, r.changeType, r.riskLevel, r.cabStatus, r.maintenanceWindow, r.status]),
+              })
+            }
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
+          >
+            Abrir Pré-Visualização de Relatório
+          </button>
+        </div>
+      ) : tab !== 'create' ? (
         <DataTable
-          rows={tab === 'approvals' ? rows.filter((r) => r.technicalApproval === 'Pendente' || r.businessApproval === 'Pendente') : rows}
+          rows={
+            tab === 'approvals'
+              ? rows.filter((r) => r.technicalApproval === 'Pendente' || r.businessApproval === 'Pendente')
+              : tab === 'history'
+              ? rows.filter((r) => ['Concluída', 'Rejeitada'].includes(r.status))
+              : rows
+          }
           loading={loading}
           columns={[
             { key: 'code', label: 'RFC', render: (r) => <span className="font-mono font-bold">{r.rfcCode}</span> },
@@ -828,6 +929,13 @@ export const ChangeManagementModule: React.FC<{
                 </button>
                 <button
                   type="button"
+                  onClick={() => updateChange(selected.id, { status: 'Rejeitada', cabStatus: 'Rejeitado CAB' }, 'Mudança rejeitada pelo CAB')}
+                  className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-800 font-semibold"
+                >
+                  Rejeitar CAB
+                </button>
+                <button
+                  type="button"
                   onClick={() => updateChange(selected.id, { status: 'Concluída', postValidation: 'Validada com sucesso' }, 'Mudança concluída')}
                   className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold"
                 >
@@ -848,15 +956,16 @@ export const ChangeManagementModule: React.FC<{
 export const ServiceRequestModule: React.FC<{
   user: AuthUser;
   lookups: LookupsData;
+  preselectedService?: string;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
   onRefreshMetrics: () => void;
-}> = ({ user, lookups, onNotify, onOpenExport, onRefreshMetrics }) => {
+}> = ({ user, lookups, preselectedService, onNotify, onOpenExport, onRefreshMetrics }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [tab, setTab] = useState<ModuleSubTab>(preselectedService ? 'create' : 'records');
   const [selected, setSelected] = useState<any | null>(null);
-  const [requestType, setRequestType] = useState('Criação de Utilizador & Permissões');
+  const [requestType, setRequestType] = useState(preselectedService || 'Criação de Utilizador & Permissões');
   const [targetUser, setTargetUser] = useState('');
   const [createTargetUserId, setCreateTargetUserId] = useState('');
   const [createTargetDeptId, setCreateTargetDeptId] = useState('');
@@ -879,6 +988,8 @@ export const ServiceRequestModule: React.FC<{
         const refreshed = data.find((r) => r.id === selected.id);
         if (refreshed) setSelected(refreshed);
       }
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar pedidos', e.message);
     } finally {
       setLoading(false);
     }
@@ -887,6 +998,13 @@ export const ServiceRequestModule: React.FC<{
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (preselectedService) {
+      setRequestType(preselectedService);
+      setTab('create');
+    }
+  }, [preselectedService]);
 
   const openDetails = (reqRow: any) => {
     setSelected(reqRow);
@@ -997,6 +1115,7 @@ export const ServiceRequestModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'approvals', 'history', 'reports']}
       createLabel="Novo Pedido"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -1016,9 +1135,42 @@ export const ServiceRequestModule: React.FC<{
         })
       }
     >
-      {tab !== 'create' ? (
+      {tab === 'reports' ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 text-xs">
+          <h3 className="text-sm font-bold text-slate-900">Relatório Consolidado de Pedidos de Serviço</h3>
+          <p className="text-slate-600">Exporte todos os pedidos com estado de aprovação, área responsável e execução em PDF, Excel ou CSV.</p>
+          <button
+            type="button"
+            onClick={() =>
+              onOpenExport({
+                title: 'Relatório de Pedidos de Serviço',
+                reference: `REL-REQ-${new Date().toISOString().slice(0, 10)}`,
+                issuedBy: user.fullName,
+                columns: ['Código', 'Tipo', 'Solicitante', 'Área Actual', 'Aprovação', 'Execução'],
+                rows: rows.map((r) => [
+                  r.requestCode,
+                  r.requestType,
+                  r.requesterName,
+                  deptNameById(r.departmentId),
+                  r.approvalStatus,
+                  r.fulfillmentStatus,
+                ]),
+              })
+            }
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
+          >
+            Abrir Pré-Visualização de Relatório
+          </button>
+        </div>
+      ) : tab !== 'create' ? (
         <DataTable
-          rows={tab === 'approvals' ? rows.filter((r) => r.approvalStatus === 'Pendente') : rows}
+          rows={
+            tab === 'approvals'
+              ? rows.filter((r) => r.approvalStatus === 'Pendente')
+              : tab === 'history'
+              ? rows.filter((r) => r.fulfillmentStatus === 'Concluído' || r.approvalStatus === 'Rejeitado')
+              : rows
+          }
           loading={loading}
           columns={[
             { key: 'code', label: 'Código', render: (r) => <span className="font-mono font-bold">{r.requestCode}</span> },
@@ -1095,6 +1247,17 @@ export const ServiceRequestModule: React.FC<{
                 'Solicitação de Portátil / Equipamento',
                 'Acesso a Aplicações Core Seguros',
                 'Configuração de Rede / VPN',
+                ...(preselectedService &&
+                ![
+                  'Criação de Utilizador & Permissões',
+                  'Recuperação de Acessos / MFA',
+                  'Instalação de Software Corporativo',
+                  'Solicitação de Portátil / Equipamento',
+                  'Acesso a Aplicações Core Seguros',
+                  'Configuração de Rede / VPN',
+                ].includes(preselectedService)
+                  ? [preselectedService]
+                  : []),
               ].map((opt) => (
                 <option key={opt} value={opt}>{opt}</option>
               ))}
@@ -1439,6 +1602,7 @@ export const SlaManagementModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'history', 'reports']}
       createLabel="Nova Política SLA"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -1536,6 +1700,34 @@ export const SlaManagementModule: React.FC<{
             { key: 'res', label: 'Resolução', align: 'right', render: (p) => `${p.resolutionMinutes} min` },
             { key: 'cal', label: 'Calendário', render: (p) => p.calendarName },
             { key: 'esc', label: 'Alerta', align: 'right', render: (p) => `${p.escalationPercent}%` },
+            {
+              key: 'active',
+              label: 'Estado',
+              render: (p) => (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await apiFetch(`/api/sla-policies/${p.id}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ active: !p.active }),
+                      });
+                      onNotify('success', `Política SLA ${!p.active ? 'activada' : 'pausada'}`);
+                      load();
+                    } catch (e: any) {
+                      onNotify('error', 'Erro ao alterar política SLA', e.message);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+                    p.active
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                  }`}
+                >
+                  {p.active ? 'Activa' : 'Pausada'}
+                </button>
+              ),
+            },
           ]}
           searchFilter={(p, q) => p.name.toLowerCase().includes(q) || p.priority.toLowerCase().includes(q)}
         />

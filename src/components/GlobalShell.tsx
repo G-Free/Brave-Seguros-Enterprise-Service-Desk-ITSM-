@@ -130,8 +130,12 @@ export const GlobalShell: React.FC<{
       : activeMeta?.title || 'Módulo';
 
   const handleMarkAllRead = async () => {
-    await apiFetch('/api/notifications/read-all', { method: 'POST' });
-    loadNotifications();
+    try {
+      await apiFetch('/api/notifications/read-all', { method: 'POST' });
+      loadNotifications();
+    } catch (err: any) {
+      onNotify('error', 'Erro ao actualizar notificações', err.message);
+    }
   };
 
   const handleSavePrefs = async (e: React.FormEvent) => {
@@ -290,8 +294,12 @@ export const GlobalShell: React.FC<{
                         type="button"
                         onClick={async () => {
                           if (!n.isRead) {
-                            await apiFetch(`/api/notifications/${n.id}/read`, { method: 'PATCH' });
-                            loadNotifications();
+                            try {
+                              await apiFetch(`/api/notifications/${n.id}/read`, { method: 'PATCH' });
+                              loadNotifications();
+                            } catch {
+                              // silent notification read error
+                            }
                           }
                           setNotifOpen(false);
                           if (n.linkModule) {

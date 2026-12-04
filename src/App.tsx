@@ -49,6 +49,7 @@ export default function App() {
   const [initializing, setInitializing] = useState(true);
   const [activeModule, setActiveModule] = useState<ModuleId>('hub');
   const [highlightRef, setHighlightRef] = useState<string | undefined>(undefined);
+  const [preselectedService, setPreselectedService] = useState<string | undefined>(undefined);
   const [lookups, setLookups] = useState<LookupsData | null>(null);
   const [moduleMetrics, setModuleMetrics] = useState<
     Record<string, { count: number; alertCount: number; status: string }>
@@ -165,6 +166,9 @@ export default function App() {
       setAiDrawerOpen(true);
       return;
     }
+    if (mod !== 'service-requests') {
+      setPreselectedService(undefined);
+    }
     setHighlightRef(ref);
     setActiveModule(mod);
   }, []);
@@ -243,6 +247,7 @@ export default function App() {
             mode="executive-dashboard"
             user={authUser}
             lookups={lookups}
+            onNotify={notify}
             onOpenExport={setExportPayload}
           />
         );
@@ -288,6 +293,7 @@ export default function App() {
           <ServiceRequestModule
             user={authUser}
             lookups={lookups}
+            preselectedService={preselectedService}
             onNotify={notify}
             onOpenExport={setExportPayload}
             onRefreshMetrics={refreshHubMetrics}
@@ -333,7 +339,11 @@ export default function App() {
             user={authUser}
             onNotify={notify}
             onOpenExport={setExportPayload}
-            onRequestService={() => handleNavigate('service-requests')}
+            onRequestService={(serviceName) => {
+              setPreselectedService(serviceName);
+              setHighlightRef(undefined);
+              setActiveModule('service-requests');
+            }}
           />
         );
       case 'user-access':
@@ -391,6 +401,7 @@ export default function App() {
             mode="reports-bi"
             user={authUser}
             lookups={lookups}
+            onNotify={notify}
             onOpenExport={setExportPayload}
           />
         );

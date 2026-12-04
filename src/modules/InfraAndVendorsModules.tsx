@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Unlock } from 'lucide-react';
-import { apiFetch, formatCurrency, formatDateTimePt } from '../lib/api';
+import { Lock, Unlock, X } from 'lucide-react';
+import { apiFetch, formatCurrency } from '../lib/api';
 import { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
@@ -39,6 +39,8 @@ export const UserAccessModule: React.FC<{
           departmentId: String(res.departments[0]?.id || ''),
         }));
       }
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar directório', e.message);
     } finally {
       setLoading(false);
     }
@@ -97,6 +99,7 @@ export const UserAccessModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Colaborador"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -204,12 +207,16 @@ export const ItOperationsModule: React.FC<{
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [selectedOp, setSelectedOp] = useState<any | null>(null);
+  const [opNote, setOpNote] = useState('');
   const [form, setForm] = useState({ targetName: '', targetType: 'Servidor', maintenanceWindow: 'Domingos 02:00–04:00 WAT' });
 
   const load = async () => {
     setLoading(true);
     try {
       setRows(await apiFetch('/api/it-operations'));
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar operações de TI', e.message);
     } finally {
       setLoading(false);
     }
@@ -221,11 +228,34 @@ export const ItOperationsModule: React.FC<{
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/it-operations', { method: 'POST', body: JSON.stringify(form) });
-    onNotify('success', 'Alvo operacional registado para monitorização');
-    setForm({ ...form, targetName: '' });
-    setTab('records');
-    load();
+    try {
+      await apiFetch('/api/it-operations', { method: 'POST', body: JSON.stringify(form) });
+      onNotify('success', 'Alvo operacional registado para monitorização');
+      setForm({ ...form, targetName: '' });
+      setTab('records');
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao registar componente', e.message);
+    }
+  };
+
+  const handleUpdateOp = async (id: number, status: string, note: string) => {
+    try {
+      const up = await apiFetch(`/api/it-operations/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status,
+          lastIntervention: note || `Estado actualizado para ${status} por ${user.fullName}`,
+          alertMessage: status === 'Operacional' ? '' : note || `Atenção: estado ${status}`,
+        }),
+      });
+      setSelectedOp(up);
+      setOpNote('');
+      onNotify('success', `Componente actualizado para ${status}`);
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao actualizar operação', e.message);
+    }
   };
 
   return (
@@ -248,6 +278,7 @@ export const ItOperationsModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Componente"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -295,7 +326,63 @@ export const ItOperationsModule: React.FC<{
             { key: 'st', label: 'Estado', render: (r) => <StatusTag value={r.status} /> },
           ]}
           searchFilter={(r, q) => r.targetName.toLowerCase().includes(q) || r.checkCode.toLowerCase().includes(q)}
+          onRowClick={(r) => setSelectedOp(r)}
         />
+      )}
+
+      {selectedOp && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <p className="text-xs font-mono text-amber-400">{selectedOp.checkCode} · {selectedOp.targetType}</p>
+                <h3 className="text-base font-bold">{selectedOp.targetName}</h3>
+              </div>
+              <button type="button" onClick={() => setSelectedOp(null)}><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-6 space-y-4 text-xs">
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <p className="text-slate-500">Disponibilidade</p>
+                  <p className="font-mono font-bold mt-0.5">{selectedOp.availabilityPct}%</p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <p className="text-slate-500">CPU / RAM</p>
+                  <p className="font-mono font-bold mt-0.5">{selectedOp.cpuLoad}% / {selectedOp.memoryLoad}%</p>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <p className="text-slate-500">Estado</p>
+                  <div className="mt-0.5"><StatusTag value={selectedOp.status} /></div>
+                </div>
+              </div>
+              {selectedOp.lastIntervention && (
+                <p className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+                  <strong>Última intervenção:</strong> {selectedOp.lastIntervention}
+                </p>
+              )}
+              <input
+                value={opNote}
+                onChange={(e) => setOpNote(e.target.value)}
+                placeholder="Nota técnica da verificação / intervenção..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+              />
+              <div className="flex flex-wrap gap-2">
+                {['Operacional', 'Degradado', 'Manutenção'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => handleUpdateOp(selectedOp.id, st, opNote)}
+                    className={`px-3 py-1.5 rounded-lg border font-semibold ${
+                      selectedOp.status === st ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    Marcar {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </ModuleFrame>
   );
@@ -312,6 +399,8 @@ export const ContractsVendorsModule: React.FC<{
   const [data, setData] = useState<{ vendors: any[]; contracts: any[] }>({ vendors: [], contracts: [] });
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [selectedContract, setSelectedContract] = useState<any | null>(null);
+  const [vendorForm, setVendorForm] = useState({ name: '', taxId: '', category: 'Serviços TI', contactName: '', contactEmail: '' });
   const [contractForm, setContractForm] = useState({
     vendorId: '',
     title: '',
@@ -329,6 +418,8 @@ export const ContractsVendorsModule: React.FC<{
       if (res.vendors.length && !contractForm.vendorId) {
         setContractForm((f) => ({ ...f, vendorId: String(res.vendors[0].id) }));
       }
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar contratos e fornecedores', e.message);
     } finally {
       setLoading(false);
     }
@@ -340,11 +431,41 @@ export const ContractsVendorsModule: React.FC<{
 
   const handleCreateContract = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/contracts', { method: 'POST', body: JSON.stringify(contractForm) });
-    onNotify('success', 'Contrato registado');
-    setContractForm({ ...contractForm, title: '', servicesCovered: '' });
-    setTab('records');
-    load();
+    try {
+      await apiFetch('/api/contracts', { method: 'POST', body: JSON.stringify(contractForm) });
+      onNotify('success', 'Contrato registado');
+      setContractForm({ ...contractForm, title: '', servicesCovered: '' });
+      setTab('records');
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao registar contrato', e.message);
+    }
+  };
+
+  const handleCreateVendor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/vendors', { method: 'POST', body: JSON.stringify(vendorForm) });
+      onNotify('success', 'Fornecedor registado no directório');
+      setVendorForm({ name: '', taxId: '', category: 'Serviços TI', contactName: '', contactEmail: '' });
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao registar fornecedor', e.message);
+    }
+  };
+
+  const handleUpdateContract = async (id: number, status: string, endDate?: string) => {
+    try {
+      const up = await apiFetch(`/api/contracts/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, ...(endDate ? { endDate } : {}) }),
+      });
+      setSelectedContract(up);
+      onNotify('success', `Contrato actualizado para "${status}"`);
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao actualizar contrato', e.message);
+    }
   };
 
   return (
@@ -367,6 +488,7 @@ export const ContractsVendorsModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Contrato"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -388,24 +510,38 @@ export const ContractsVendorsModule: React.FC<{
       }
     >
       {tab === 'create' ? (
-        <form onSubmit={handleCreateContract} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
-          <h3 className="text-sm font-bold text-slate-900">Registar Novo Contrato Tecnológico</h3>
-          <select value={contractForm.vendorId} onChange={(e) => setContractForm({ ...contractForm, vendorId: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-            {data.vendors.map((v) => <option key={v.id} value={v.id}>{v.code} — {v.name}</option>)}
-          </select>
-          <input required placeholder="Título do Contrato *" value={contractForm.title} onChange={(e) => setContractForm({ ...contractForm, title: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-          <input placeholder="Serviços Abrangidos" value={contractForm.servicesCovered} onChange={(e) => setContractForm({ ...contractForm, servicesCovered: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-          <div className="grid grid-cols-3 gap-3">
-            <input type="number" placeholder="Valor" value={contractForm.contractValue} onChange={(e) => setContractForm({ ...contractForm, contractValue: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-            <select value={contractForm.currency} onChange={(e) => setContractForm({ ...contractForm, currency: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
-              <option value="AOA">AOA</option>
-              <option value="USD">USD</option>
-              <option value="EUR">EUR</option>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <form onSubmit={handleCreateContract} className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900">Registar Novo Contrato Tecnológico</h3>
+            <select value={contractForm.vendorId} onChange={(e) => setContractForm({ ...contractForm, vendorId: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+              {data.vendors.map((v) => <option key={v.id} value={v.id}>{v.code} — {v.name}</option>)}
             </select>
-            <input type="date" value={contractForm.endDate} onChange={(e) => setContractForm({ ...contractForm, endDate: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-          </div>
-          <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Guardar Contrato</button>
-        </form>
+            <input required placeholder="Título do Contrato *" value={contractForm.title} onChange={(e) => setContractForm({ ...contractForm, title: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            <input placeholder="Serviços Abrangidos" value={contractForm.servicesCovered} onChange={(e) => setContractForm({ ...contractForm, servicesCovered: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            <div className="grid grid-cols-3 gap-3">
+              <input type="number" placeholder="Valor" value={contractForm.contractValue} onChange={(e) => setContractForm({ ...contractForm, contractValue: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
+              <select value={contractForm.currency} onChange={(e) => setContractForm({ ...contractForm, currency: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                <option value="AOA">AOA</option>
+                <option value="USD">USD</option>
+                <option value="EUR">EUR</option>
+              </select>
+              <input type="date" value={contractForm.endDate} onChange={(e) => setContractForm({ ...contractForm, endDate: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
+            </div>
+            <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Guardar Contrato</button>
+          </form>
+
+          <form onSubmit={handleCreateVendor} className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900">Cadastrar Novo Fornecedor</h3>
+            <input required placeholder="Nome / Razão Social *" value={vendorForm.name} onChange={(e) => setVendorForm({ ...vendorForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            <div className="grid grid-cols-2 gap-3">
+              <input placeholder="NIF" value={vendorForm.taxId} onChange={(e) => setVendorForm({ ...vendorForm, taxId: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
+              <input placeholder="Categoria" value={vendorForm.category} onChange={(e) => setVendorForm({ ...vendorForm, category: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+              <input placeholder="Pessoa de Contacto" value={vendorForm.contactName} onChange={(e) => setVendorForm({ ...vendorForm, contactName: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+              <input type="email" placeholder="Email de Contacto" value={vendorForm.contactEmail} onChange={(e) => setVendorForm({ ...vendorForm, contactEmail: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            </div>
+            <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Registar Fornecedor</button>
+          </form>
+        </div>
       ) : tab === 'overview' ? (
         <DataTable
           rows={data.vendors}
@@ -443,7 +579,53 @@ export const ContractsVendorsModule: React.FC<{
             { key: 'status', label: 'Estado', render: (c) => <StatusTag value={c.status} /> },
           ]}
           searchFilter={(c, q) => c.contractCode.toLowerCase().includes(q) || c.title.toLowerCase().includes(q)}
+          onRowClick={(c) => setSelectedContract(c)}
         />
+      )}
+
+      {selectedContract && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <p className="text-xs font-mono text-amber-400">{selectedContract.contractCode}</p>
+                <h3 className="text-base font-bold">{selectedContract.title}</h3>
+              </div>
+              <button type="button" onClick={() => setSelectedContract(null)}><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-6 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <p><strong>Valor:</strong> {formatCurrency(selectedContract.contractValue, selectedContract.currency)}</p>
+                <p><strong>Vencimento:</strong> <span className="font-mono">{selectedContract.endDate}</span></p>
+                <p><strong>SLA:</strong> {selectedContract.contractualSla}</p>
+                <p><strong>Estado:</strong> <StatusTag value={selectedContract.status} /></p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleUpdateContract(selectedContract.id, 'Vigente', '2028-12-31')}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-700 text-white font-semibold"
+                >
+                  Renovar (+1 Ano / Vigente)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleUpdateContract(selectedContract.id, 'A Vencer')}
+                  className="px-3.5 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 font-semibold"
+                >
+                  Marcar A Vencer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleUpdateContract(selectedContract.id, 'Expirado')}
+                  className="px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 text-red-800 font-semibold"
+                >
+                  Encerrar / Expirado
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </ModuleFrame>
   );

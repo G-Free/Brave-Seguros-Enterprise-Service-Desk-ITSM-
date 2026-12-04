@@ -1616,6 +1616,33 @@ apiRouter.post('/sla-policies', requireAuth, requirePermission('sla-management',
   }
 });
 
+apiRouter.patch('/sla-policies/:id', requireAuth, requirePermission('sla-management', 'edit'), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const [existing] = await db.select().from(slaPolicies).where(eq(slaPolicies.id, id));
+    if (!existing) return res.status(404).json({ error: 'Política SLA não encontrada.' });
+
+    const body = req.body;
+    const [updated] = await db
+      .update(slaPolicies)
+      .set({
+        active: body.active !== undefined ? Boolean(body.active) : existing.active,
+        firstResponseMinutes:
+          body.firstResponseMinutes !== undefined ? Number(body.firstResponseMinutes) : existing.firstResponseMinutes,
+        resolutionMinutes:
+          body.resolutionMinutes !== undefined ? Number(body.resolutionMinutes) : existing.resolutionMinutes,
+      })
+      .where(eq(slaPolicies.id, id))
+      .returning();
+
+    res.json(updated);
+  } catch (err) {
+    console.error('PATCH SLA error:', err);
+    res.status(500).json({ error: 'Erro ao actualizar política SLA.' });
+  }
+});
+
 // ============================================================================
 // 10. MODULE 07 — ASSET MANAGEMENT (with QR & Lifecycle)
 // ============================================================================
@@ -1766,6 +1793,32 @@ apiRouter.post('/cmdb/relationships', requireAuth, requirePermission('cmdb', 'ed
   }
 });
 
+apiRouter.patch('/cmdb/items/:id', requireAuth, requirePermission('cmdb', 'edit'), async (req, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const [existing] = await db.select().from(configurationItems).where(eq(configurationItems.id, id));
+    if (!existing) return res.status(404).json({ error: 'CI não encontrado.' });
+
+    const body = req.body;
+    const [updated] = await db
+      .update(configurationItems)
+      .set({
+        operationalStatus: body.operationalStatus ?? existing.operationalStatus,
+        criticality: body.criticality ?? existing.criticality,
+        environment: body.environment ?? existing.environment,
+        version: body.version ?? existing.version,
+      })
+      .where(eq(configurationItems.id, id))
+      .returning();
+
+    res.json(updated);
+  } catch (err) {
+    console.error('PATCH CI item error:', err);
+    res.status(500).json({ error: 'Erro ao actualizar CI.' });
+  }
+});
+
 // ============================================================================
 // 12. MODULE 09 — KNOWLEDGE BASE
 // ============================================================================
@@ -1818,6 +1871,43 @@ apiRouter.post('/knowledge/:id/vote', requireAuth, async (req, res) => {
     .where(eq(knowledgeArticles.id, id))
     .returning();
   res.json(updated);
+});
+
+apiRouter.post('/knowledge/:id/view', requireAuth, async (req, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const [updated] = await db
+      .update(knowledgeArticles)
+      .set({ viewsCount: sql`${knowledgeArticles.viewsCount} + 1` })
+      .where(eq(knowledgeArticles.id, id))
+      .returning();
+    res.json(updated);
+  } catch (err) {
+    console.error('POST KB view error:', err);
+    res.status(500).json({ error: 'Erro ao contabilizar leitura.' });
+  }
+});
+
+apiRouter.patch('/knowledge/:id', requireAuth, requirePermission('knowledge-base', 'edit'), async (req, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const [existing] = await db.select().from(knowledgeArticles).where(eq(knowledgeArticles.id, id));
+    if (!existing) return res.status(404).json({ error: 'Artigo não encontrado.' });
+    const [updated] = await db
+      .update(knowledgeArticles)
+      .set({
+        editorialStatus: req.body.editorialStatus ?? existing.editorialStatus,
+        updatedAt: new Date(),
+      })
+      .where(eq(knowledgeArticles.id, id))
+      .returning();
+    res.json(updated);
+  } catch (err) {
+    console.error('PATCH KB error:', err);
+    res.status(500).json({ error: 'Erro ao actualizar artigo.' });
+  }
 });
 
 // ============================================================================
@@ -2106,6 +2196,29 @@ apiRouter.post('/contracts', requireAuth, requirePermission('contracts-vendors',
   }
 });
 
+apiRouter.patch('/contracts/:id', requireAuth, requirePermission('contracts-vendors', 'edit'), async (req, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const [existing] = await db.select().from(contracts).where(eq(contracts.id, id));
+    if (!existing) return res.status(404).json({ error: 'Contrato não encontrado.' });
+    const body = req.body;
+    const [updated] = await db
+      .update(contracts)
+      .set({
+        status: body.status ?? existing.status,
+        endDate: body.endDate ?? existing.endDate,
+        contractualSla: body.contractualSla ?? existing.contractualSla,
+      })
+      .where(eq(contracts.id, id))
+      .returning();
+    res.json(updated);
+  } catch (err) {
+    console.error('PATCH contract error:', err);
+    res.status(500).json({ error: 'Erro ao actualizar contrato.' });
+  }
+});
+
 // ============================================================================
 // 17. MODULE 14 — IT FINANCIAL MANAGEMENT (AOA / USD / EUR)
 // ============================================================================
@@ -2193,6 +2306,38 @@ apiRouter.post('/risks', requireAuth, requirePermission('risk-compliance', 'crea
   } catch (err) {
     console.error('POST risk error:', err);
     res.status(500).json({ error: 'Erro ao registar risco.' });
+  }
+});
+
+apiRouter.patch('/risks/:id', requireAuth, requirePermission('risk-compliance', 'edit'), async (req, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const [existing] = await db.select().from(risks).where(eq(risks.id, id));
+    if (!existing) return res.status(404).json({ error: 'Risco não encontrado.' });
+    const body = req.body;
+    const likelihood = body.likelihood !== undefined ? Math.min(5, Math.max(1, Number(body.likelihood))) : existing.likelihood;
+    const impact = body.impact !== undefined ? Math.min(5, Math.max(1, Number(body.impact))) : existing.impact;
+    const score = likelihood * impact;
+    const exposureLevel = score >= 15 ? 'Crítico' : score >= 10 ? 'Alto' : score >= 5 ? 'Médio' : 'Baixo';
+
+    const [updated] = await db
+      .update(risks)
+      .set({
+        likelihood,
+        impact,
+        exposureScore: score,
+        exposureLevel,
+        status: body.status ?? existing.status,
+        evidenceRef: body.evidenceRef ?? existing.evidenceRef,
+        mitigationPlan: body.mitigationPlan ?? existing.mitigationPlan,
+      })
+      .where(eq(risks.id, id))
+      .returning();
+    res.json(updated);
+  } catch (err) {
+    console.error('PATCH risk error:', err);
+    res.status(500).json({ error: 'Erro ao actualizar risco.' });
   }
 });
 

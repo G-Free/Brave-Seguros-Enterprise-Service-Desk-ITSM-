@@ -49,6 +49,8 @@ export const AssetManagementModule: React.FC<{
         const m = data.find((a) => a.assetTag === highlightRef);
         if (m) openAsset(m);
       }
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar activos', e.message);
     } finally {
       setLoading(false);
     }
@@ -115,6 +117,7 @@ export const AssetManagementModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Registar Activo"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -232,6 +235,82 @@ export const AssetManagementModule: React.FC<{
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Alterar Estado</label>
+                  <select
+                    value={selected.status}
+                    onChange={async (e) => {
+                      try {
+                        const up = await apiFetch(`/api/assets/${selected.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ status: e.target.value }),
+                        });
+                        setSelected(up);
+                        onNotify('success', `Estado do activo alterado para ${e.target.value}`);
+                        load();
+                      } catch (err: any) {
+                        onNotify('error', 'Erro ao actualizar activo', err.message);
+                      }
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs"
+                  >
+                    {['Activo', 'Em Manutenção', 'Em Stock', 'Abatido'].map((st) => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Localização</label>
+                  <input
+                    value={selected.location || ''}
+                    onChange={(e) => setSelected({ ...selected, location: e.target.value })}
+                    onBlur={async (e) => {
+                      try {
+                        const up = await apiFetch(`/api/assets/${selected.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ location: e.target.value }),
+                        });
+                        setSelected(up);
+                        load();
+                      } catch (err: any) {
+                        onNotify('error', 'Erro ao actualizar localização', err.message);
+                      }
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenExport({
+                        title: `Ficha Patrimonial de Activo — ${selected.assetTag}`,
+                        reference: selected.assetTag,
+                        issuedBy: user.fullName,
+                        summaryPairs: [
+                          { label: 'Nome', value: selected.name },
+                          { label: 'Categoria', value: selected.category },
+                          { label: 'Marca / Modelo', value: `${selected.brand} ${selected.model}` },
+                          { label: 'Nº Série', value: selected.serialNumber },
+                          { label: 'Estado', value: selected.status },
+                          { label: 'Localização', value: selected.location },
+                        ],
+                        columns: ['Data', 'Intervenção de Manutenção', 'Técnico'],
+                        rows: (selected.maintenanceHistoryJson || []).map((m: any) => [
+                          m.date,
+                          m.description,
+                          m.technician,
+                        ]),
+                      })
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold"
+                  >
+                    Exportar Ficha PDF
+                  </button>
+                </div>
+              </div>
+
               <div className="pt-3 border-t border-slate-200 space-y-2">
                 <p className="font-bold text-slate-900">Histórico de Manutenção</p>
                 {(selected.maintenanceHistoryJson || []).length === 0 ? (
@@ -277,6 +356,7 @@ export const CmdbModule: React.FC<{
   const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selectedCiId, setSelectedCiId] = useState<number | null>(null);
   const [newCi, setNewCi] = useState({ name: '', ciType: 'Aplicação', criticality: 'Alta', environment: 'Produção' });
+  const [relForm, setRelForm] = useState({ sourceCiId: '', targetCiId: '', relationshipType: 'Depende de', impactWeight: 'Alto', notes: '' });
 
   const load = async () => {
     setLoading(true);
@@ -284,6 +364,11 @@ export const CmdbModule: React.FC<{
       const res = await apiFetch<{ items: any[]; relationships: any[] }>('/api/cmdb');
       setData(res);
       if (res.items.length > 0 && !selectedCiId) setSelectedCiId(res.items[0].id);
+      if (res.items.length >= 2 && !relForm.sourceCiId) {
+        setRelForm((f) => ({ ...f, sourceCiId: String(res.items[0].id), targetCiId: String(res.items[1].id) }));
+      }
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar CMDB', e.message);
     } finally {
       setLoading(false);
     }
@@ -303,6 +388,35 @@ export const CmdbModule: React.FC<{
       load();
     } catch (e: any) {
       onNotify('error', 'Erro ao registar CI', e.message);
+    }
+  };
+
+  const handleCreateRel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!relForm.sourceCiId || !relForm.targetCiId || relForm.sourceCiId === relForm.targetCiId) {
+      onNotify('error', 'Seleccione dois CIs distintos para associar');
+      return;
+    }
+    try {
+      await apiFetch('/api/cmdb/relationships', { method: 'POST', body: JSON.stringify(relForm) });
+      onNotify('success', 'Dependência CMDB registada');
+      setRelForm((f) => ({ ...f, notes: '' }));
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao associar CIs', e.message);
+    }
+  };
+
+  const handleUpdateCiStatus = async (ciId: number, operationalStatus: string) => {
+    try {
+      await apiFetch(`/api/cmdb/items/${ciId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ operationalStatus }),
+      });
+      onNotify('success', `Estado do CI actualizado para ${operationalStatus}`);
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao actualizar CI', e.message);
     }
   };
 
@@ -326,6 +440,7 @@ export const CmdbModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Adicionar CI"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -408,6 +523,18 @@ export const CmdbModule: React.FC<{
                     <p className="text-sm font-bold text-slate-900">{selectedCi.name}</p>
                     <p><strong>Responsável:</strong> {selectedCi.ownerName}</p>
                     <p><strong>Versão:</strong> {selectedCi.version} · <strong>Ambiente:</strong> {selectedCi.environment}</p>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Estado Operacional</label>
+                      <select
+                        value={selectedCi.operationalStatus}
+                        onChange={(e) => handleUpdateCiStatus(selectedCi.id, e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                      >
+                        {['Operacional', 'Degradado', 'Em Manutenção', 'Indisponível'].map((st) => (
+                          <option key={st} value={st}>{st}</option>
+                        ))}
+                      </select>
+                    </div>
                     <div className="pt-2 border-t border-slate-200 space-y-1.5">
                       <p className="font-bold text-slate-800">Relações & Impacto ({impactedBySelected.length})</p>
                       {impactedBySelected.map((rel) => {
@@ -429,6 +556,38 @@ export const CmdbModule: React.FC<{
                 )}
               </div>
             </div>
+
+            {/* Associate Dependency Relationship Form */}
+            <form onSubmit={handleCreateRel} className="mt-4 pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">CI Origem</label>
+                <select value={relForm.sourceCiId} onChange={(e) => setRelForm({ ...relForm, sourceCiId: e.target.value })} className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50">
+                  {data.items.map((ci) => <option key={ci.id} value={ci.id}>{ci.ciCode} — {ci.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tipo de Relação</label>
+                <select value={relForm.relationshipType} onChange={(e) => setRelForm({ ...relForm, relationshipType: e.target.value })} className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50">
+                  <option value="Depende de">Depende de</option>
+                  <option value="Alojado em">Alojado em</option>
+                  <option value="Integra com">Integra com</option>
+                  <option value="Suporta">Suporta</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">CI Destino</label>
+                <select value={relForm.targetCiId} onChange={(e) => setRelForm({ ...relForm, targetCiId: e.target.value })} className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50">
+                  {data.items.map((ci) => <option key={ci.id} value={ci.id}>{ci.ciCode} — {ci.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Notas de Impacto</label>
+                <input placeholder="Ex: Crítico em produção" value={relForm.notes} onChange={(e) => setRelForm({ ...relForm, notes: e.target.value })} className="w-full px-2.5 py-2 rounded-lg border border-slate-200" />
+              </div>
+              <button type="submit" className="py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">
+                Associar Dependência
+              </button>
+            </form>
           </div>
 
           <DataTable
@@ -469,6 +628,8 @@ export const KnowledgeBaseModule: React.FC<{
     setLoading(true);
     try {
       setRows(await apiFetch('/api/knowledge'));
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar Base de Conhecimento', e.message);
     } finally {
       setLoading(false);
     }
@@ -477,6 +638,17 @@ export const KnowledgeBaseModule: React.FC<{
   useEffect(() => {
     load();
   }, []);
+
+  const openArticle = async (article: any) => {
+    setSelected(article);
+    try {
+      const updated = await apiFetch(`/api/knowledge/${article.id}/view`, { method: 'POST' });
+      setSelected(updated);
+      setRows((prev) => prev.map((r) => (r.id === article.id ? updated : r)));
+    } catch {
+      // ignore view count failure
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -492,12 +664,17 @@ export const KnowledgeBaseModule: React.FC<{
   };
 
   const handleVote = async (id: number, helpful: boolean) => {
-    const up = await apiFetch(`/api/knowledge/${id}/vote`, {
-      method: 'POST',
-      body: JSON.stringify({ helpful }),
-    });
-    setSelected(up);
-    load();
+    try {
+      const up = await apiFetch(`/api/knowledge/${id}/vote`, {
+        method: 'POST',
+        body: JSON.stringify({ helpful }),
+      });
+      setSelected(up);
+      onNotify('success', helpful ? 'Feedback positivo registado' : 'Feedback registado');
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao registar avaliação', e.message);
+    }
   };
 
   return (
@@ -515,6 +692,7 @@ export const KnowledgeBaseModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Artigo"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -568,7 +746,7 @@ export const KnowledgeBaseModule: React.FC<{
             r.title.toLowerCase().includes(q) ||
             r.tags.toLowerCase().includes(q)
           }
-          onRowClick={(r) => setSelected(r)}
+          onRowClick={(r) => openArticle(r)}
         />
       )}
 
@@ -587,21 +765,43 @@ export const KnowledgeBaseModule: React.FC<{
             </div>
             <div className="p-6 space-y-4 text-xs">
               <p className="text-slate-600">{selected.summary}</p>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 whitespace-pre-wrap leading-relaxed text-slate-900">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 whitespace-pre-wrap leading-relaxed text-slate-900 max-h-64 overflow-y-auto">
                 {selected.content}
               </div>
-              <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
                 <span className="text-slate-500">
-                  Autor: <strong>{selected.authorName}</strong> · Revisão: <span className="font-mono">{selected.reviewDate}</span>
+                  Autor: <strong>{selected.authorName}</strong> · Leituras: <strong className="font-mono">{selected.viewsCount}</strong>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handleVote(selected.id, true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold"
-                >
-                  <ThumbsUp className="w-3.5 h-3.5" />
-                  <span>Útil ({selected.helpfulCount})</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const next = selected.editorialStatus === 'Publicado' ? 'Em Revisão' : 'Publicado';
+                      try {
+                        const up = await apiFetch(`/api/knowledge/${selected.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ editorialStatus: next }),
+                        });
+                        setSelected(up);
+                        onNotify('success', `Artigo marcado como ${next}`);
+                        load();
+                      } catch (e: any) {
+                        onNotify('error', 'Erro ao alterar estado', e.message);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold"
+                  >
+                    {selected.editorialStatus === 'Publicado' ? 'Enviar p/ Revisão' : 'Publicar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleVote(selected.id, true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold"
+                  >
+                    <ThumbsUp className="w-3.5 h-3.5" />
+                    <span>Útil ({selected.helpfulCount})</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -618,17 +818,27 @@ export const ServiceCatalogModule: React.FC<{
   user: AuthUser;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-  onRequestService: () => void;
+  onRequestService: (serviceName?: string) => void;
 }> = ({ user, onNotify, onOpenExport, onRequestService }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('records');
-  const [form, setForm] = useState({ name: '', category: 'Sistemas e aplicações', description: '', criticality: 'Alta', availabilityHours: '24x7' });
+  const [selectedSrv, setSelectedSrv] = useState<any | null>(null);
+  const [form, setForm] = useState({
+    name: '',
+    category: 'Sistemas e aplicações',
+    description: '',
+    criticality: 'Alta',
+    availabilityHours: '24x7',
+    approvalRequired: true,
+  });
 
   const load = async () => {
     setLoading(true);
     try {
       setRows(await apiFetch('/api/service-catalog'));
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar catálogo de serviços', e.message);
     } finally {
       setLoading(false);
     }
@@ -666,6 +876,7 @@ export const ServiceCatalogModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Serviço"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -682,7 +893,7 @@ export const ServiceCatalogModule: React.FC<{
         <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Registar Serviço no Catálogo</h3>
           <input required placeholder="Nome do Serviço *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
               {['Infra-estrutura', 'Sistemas e aplicações', 'Redes e comunicações', 'Segurança informática', 'Equipamentos', 'Acessos e identidades', 'Bases de dados', 'Desenvolvimento', 'Suporte ao utilizador'].map((c) => (
                 <option key={c} value={c}>{c}</option>
@@ -693,8 +904,13 @@ export const ServiceCatalogModule: React.FC<{
               <option value="Alta">Alta</option>
               <option value="Média">Média</option>
             </select>
+            <input placeholder="Disponibilidade (ex: 24x7)" value={form.availabilityHours} onChange={(e) => setForm({ ...form, availabilityHours: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
           </div>
           <textarea rows={3} required placeholder="Descrição funcional e requisitos *" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={form.approvalRequired} onChange={(e) => setForm({ ...form, approvalRequired: e.target.checked })} />
+            <span>Requer aprovação prévia da chefia/TI</span>
+          </label>
           <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Guardar Serviço</button>
         </form>
       ) : (
@@ -709,7 +925,7 @@ export const ServiceCatalogModule: React.FC<{
               render: (r) => (
                 <div>
                   <p className="font-semibold text-slate-900">{r.name}</p>
-                  <p className="text-[11px] text-slate-500">{r.category} · {r.dependenciesText}</p>
+                  <p className="text-[11px] text-slate-500">{r.category} · {r.dependenciesText || 'Serviço padrão'}</p>
                 </div>
               ),
             },
@@ -718,14 +934,14 @@ export const ServiceCatalogModule: React.FC<{
             {
               key: 'act',
               label: 'Acção',
-              render: () => (
+              render: (r) => (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onRequestService();
+                    onRequestService(r.name);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold"
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold"
                 >
                   Solicitar
                 </button>
@@ -733,7 +949,45 @@ export const ServiceCatalogModule: React.FC<{
             },
           ]}
           searchFilter={(r, q) => r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || r.category.toLowerCase().includes(q)}
+          onRowClick={(r) => setSelectedSrv(r)}
         />
+      )}
+
+      {selectedSrv && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full overflow-hidden">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <p className="text-xs font-mono text-amber-400">{selectedSrv.code} · {selectedSrv.category}</p>
+                <h3 className="text-base font-bold">{selectedSrv.name}</h3>
+              </div>
+              <button type="button" onClick={() => setSelectedSrv(null)}><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-6 space-y-3 text-xs">
+              <p className="text-slate-700 leading-relaxed">{selectedSrv.description}</p>
+              <div className="grid grid-cols-2 gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <p><strong>Criticidade:</strong> <StatusTag value={selectedSrv.criticality} /></p>
+                <p><strong>Disponibilidade:</strong> <span className="font-mono">{selectedSrv.availabilityHours}</span></p>
+                <p><strong>Responsável:</strong> {selectedSrv.ownerName}</p>
+                <p><strong>Aprovação:</strong> {selectedSrv.approvalRequired ? 'Obrigatória' : 'Pré-aprovado'}</p>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setSelectedSrv(null)} className="px-4 py-2 rounded-xl border border-slate-200 font-semibold">Fechar</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const name = selectedSrv.name;
+                    setSelectedSrv(null);
+                    onRequestService(name);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
+                >
+                  Solicitar Este Serviço
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </ModuleFrame>
   );

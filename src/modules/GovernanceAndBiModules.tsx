@@ -16,7 +16,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Info } from 'lucide-react';
+import { Info, Plus, X } from 'lucide-react';
 import { apiFetch, formatCurrency } from '../lib/api';
 import { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser, LookupsData } from '../types/itsm';
@@ -43,6 +43,7 @@ export const ItFinancialModule: React.FC<{
     recordType: 'OPEX',
     category: 'Licenciamento',
     description: '',
+    departmentId: '',
     budgetAmount: '5000000',
     actualAmount: '4800000',
     currency: 'AOA',
@@ -53,6 +54,8 @@ export const ItFinancialModule: React.FC<{
     setLoading(true);
     try {
       setRows(await apiFetch('/api/financial'));
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar registos financeiros', e.message);
     } finally {
       setLoading(false);
     }
@@ -80,12 +83,37 @@ export const ItFinancialModule: React.FC<{
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/financial', { method: 'POST', body: JSON.stringify(form) });
-    onNotify('success', 'Registo financeiro guardado');
-    setForm({ ...form, description: '' });
-    setTab('records');
-    load();
+    try {
+      await apiFetch('/api/financial', { method: 'POST', body: JSON.stringify(form) });
+      onNotify('success', 'Registo financeiro guardado');
+      setForm({ ...form, description: '' });
+      setTab('records');
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao guardar lançamento financeiro', e.message);
+    }
   };
+
+  const buildFinExport = (): DocumentExportPayload => ({
+    title: 'Relatório Financeiro de TI (CAPEX / OPEX & Desvios)',
+    reference: `REL-FIN-${new Date().toISOString().slice(0, 10)}`,
+    issuedBy: user.fullName,
+    summaryPairs: [
+      { label: 'Orçamento Global (AOA)', value: formatCurrency(totalBudgetAoa, 'AOA') },
+      { label: 'Executado Global (AOA)', value: formatCurrency(totalActualAoa, 'AOA') },
+      { label: 'Desvio Orçamental', value: `${variancePct}%` },
+    ],
+    columns: ['Referência', 'Tipo', 'Categoria', 'Descrição', 'Orçamento', 'Executado', 'ROI %'],
+    rows: rows.map((r) => [
+      r.refCode,
+      r.recordType,
+      r.category,
+      r.description,
+      formatCurrency(r.budgetAmount, r.currency),
+      formatCurrency(r.actualAmount, r.currency),
+      `${r.roiPercent}%`,
+    ]),
+  });
 
   return (
     <ModuleFrame
@@ -102,30 +130,27 @@ export const ItFinancialModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Lançamento"
       onCreateClick={() => setTab('create')}
-      onExportClick={() =>
-        onOpenExport({
-          title: 'Relatório Financeiro de TI (CAPEX / OPEX & Desvios)',
-          reference: `REL-FIN-${new Date().toISOString().slice(0, 10)}`,
-          issuedBy: user.fullName,
-          columns: ['Referência', 'Tipo', 'Categoria', 'Descrição', 'Orçamento', 'Executado', 'ROI %'],
-          rows: rows.map((r) => [
-            r.refCode,
-            r.recordType,
-            r.category,
-            r.description,
-            formatCurrency(r.budgetAmount, r.currency),
-            formatCurrency(r.actualAmount, r.currency),
-            `${r.roiPercent}%`,
-          ]),
-        })
-      }
+      onExportClick={() => onOpenExport(buildFinExport())}
     >
-      {tab === 'create' ? (
+      {tab === 'reports' ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 text-xs">
+          <h3 className="text-sm font-bold text-slate-900">Relatório Financeiro Consolidado de TI</h3>
+          <p className="text-slate-600">Exporte o mapa de execução orçamental CAPEX/OPEX, desvios e ROI em PDF, Excel ou CSV.</p>
+          <button
+            type="button"
+            onClick={() => onOpenExport(buildFinExport())}
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
+          >
+            Abrir Pré-Visualização de Relatório
+          </button>
+        </div>
+      ) : tab === 'create' ? (
         <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Novo Registo Orçamental / Custo de TI</h3>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <select value={form.recordType} onChange={(e) => setForm({ ...form, recordType: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
               <option value="OPEX">OPEX (Operacional)</option>
               <option value="CAPEX">CAPEX (Capital / Activo)</option>
@@ -135,9 +160,15 @@ export const ItFinancialModule: React.FC<{
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
+            <select value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
+              <option value="">Departamento (Opcional)</option>
+              {lookups.departments.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </select>
           </div>
           <input required placeholder="Descrição do Custo / Iniciativa *" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <input type="number" placeholder="Orçamento" value={form.budgetAmount} onChange={(e) => setForm({ ...form, budgetAmount: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
             <input type="number" placeholder="Executado" value={form.actualAmount} onChange={(e) => setForm({ ...form, actualAmount: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
             <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
@@ -204,6 +235,14 @@ export const RiskComplianceModule: React.FC<{
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
+  const [selectedRisk, setSelectedRisk] = useState<any | null>(null);
+  const [riskEdit, setRiskEdit] = useState({
+    likelihood: 3,
+    impact: 4,
+    status: 'Em Mitigação',
+    evidenceRef: '',
+    mitigationPlan: '',
+  });
   const [form, setForm] = useState({
     title: '',
     category: 'Segurança & Acessos',
@@ -218,6 +257,8 @@ export const RiskComplianceModule: React.FC<{
     setLoading(true);
     try {
       setRows(await apiFetch('/api/risks'));
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar matriz de riscos', e.message);
     } finally {
       setLoading(false);
     }
@@ -227,14 +268,53 @@ export const RiskComplianceModule: React.FC<{
     load();
   }, []);
 
+  const openRiskModal = (r: any) => {
+    setSelectedRisk(r);
+    setRiskEdit({
+      likelihood: r.likelihood ?? 3,
+      impact: r.impact ?? 3,
+      status: r.status || 'Em Mitigação',
+      evidenceRef: r.evidenceRef || '',
+      mitigationPlan: r.mitigationPlan || '',
+    });
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/risks', { method: 'POST', body: JSON.stringify(form) });
-    onNotify('success', 'Risco tecnológico registado na matriz');
-    setForm({ ...form, title: '', controlDescription: '', mitigationPlan: '' });
-    setTab('records');
-    load();
+    try {
+      await apiFetch('/api/risks', { method: 'POST', body: JSON.stringify(form) });
+      onNotify('success', 'Risco tecnológico registado na matriz');
+      setForm({ ...form, title: '', controlDescription: '', mitigationPlan: '' });
+      setTab('records');
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao registar risco', e.message);
+    }
   };
+
+  const handleSaveRisk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRisk) return;
+    try {
+      const updated = await apiFetch<any>(`/api/risks/${selectedRisk.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(riskEdit),
+      });
+      onNotify('success', 'Risco e mitigação actualizados', `${updated.riskCode} · Exposição ${updated.exposureScore} (${updated.exposureLevel})`);
+      setSelectedRisk(null);
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao actualizar risco', e.message);
+    }
+  };
+
+  const buildRiskExport = (): DocumentExportPayload => ({
+    title: 'Matriz de Riscos Tecnológicos & Conformidade',
+    reference: `REL-GRC-${new Date().toISOString().slice(0, 10)}`,
+    issuedBy: user.fullName,
+    columns: ['Código', 'Risco', 'Enquadramento', 'Prob.', 'Impacto', 'Exposição', 'Estado'],
+    rows: rows.map((r) => [r.riskCode, r.title, r.framework, r.likelihood, r.impact, `${r.exposureScore} (${r.exposureLevel})`, r.status]),
+  });
 
   return (
     <ModuleFrame
@@ -251,23 +331,28 @@ export const RiskComplianceModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Registar Risco"
       onCreateClick={() => setTab('create')}
-      onExportClick={() =>
-        onOpenExport({
-          title: 'Matriz de Riscos Tecnológicos & Conformidade',
-          reference: `REL-GRC-${new Date().toISOString().slice(0, 10)}`,
-          issuedBy: user.fullName,
-          columns: ['Código', 'Risco', 'Enquadramento', 'Prob.', 'Impacto', 'Exposição', 'Estado'],
-          rows: rows.map((r) => [r.riskCode, r.title, r.framework, r.likelihood, r.impact, `${r.exposureScore} (${r.exposureLevel})`, r.status]),
-        })
-      }
+      onExportClick={() => onOpenExport(buildRiskExport())}
     >
-      {tab === 'create' ? (
+      {tab === 'reports' ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 text-xs">
+          <h3 className="text-sm font-bold text-slate-900">Relatório de Riscos & Conformidade GRC</h3>
+          <p className="text-slate-600">Exporte a matriz 5×5 completa, níveis de exposição e planos de mitigação em PDF, Excel ou CSV.</p>
+          <button
+            type="button"
+            onClick={() => onOpenExport(buildRiskExport())}
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
+          >
+            Abrir Pré-Visualização de Relatório
+          </button>
+        </div>
+      ) : tab === 'create' ? (
         <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Registar Risco & Controlo</h3>
           <input required placeholder="Descrição do Risco Tecnológico *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <input placeholder="Enquadramento (COBIT / ISO)" value={form.framework} onChange={(e) => setForm({ ...form, framework: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
             <div>
               <label className="block text-[11px] mb-1">Probabilidade (1-5)</label>
@@ -328,6 +413,7 @@ export const RiskComplianceModule: React.FC<{
           <DataTable
             rows={rows}
             loading={loading}
+            onRowClick={openRiskModal}
             columns={[
               { key: 'code', label: 'Código', render: (r) => <span className="font-mono font-bold">{r.riskCode}</span> },
               {
@@ -348,6 +434,102 @@ export const RiskComplianceModule: React.FC<{
           />
         </div>
       )}
+
+      {/* Risk Detail & Mitigation Edit Modal */}
+      {selectedRisk && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleSaveRisk} className="bg-white rounded-2xl border border-slate-200 max-w-xl w-full p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-mono font-bold text-amber-700">{selectedRisk.riskCode}</p>
+                <h3 className="text-base font-extrabold text-slate-900">{selectedRisk.title}</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">{selectedRisk.framework} · Responsável: {selectedRisk.ownerName}</p>
+              </div>
+              <button type="button" onClick={() => setSelectedRisk(null)} className="p-1.5 rounded-lg hover:bg-slate-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {selectedRisk.controlDescription && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                <span className="font-bold text-slate-700">Controlo Interno:</span> {selectedRisk.controlDescription}
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Probabilidade (1-5)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={riskEdit.likelihood}
+                  onChange={(e) => setRiskEdit({ ...riskEdit, likelihood: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Impacto (1-5)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={riskEdit.impact}
+                  onChange={(e) => setRiskEdit({ ...riskEdit, impact: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Estado</label>
+                <select
+                  value={riskEdit.status}
+                  onChange={(e) => setRiskEdit({ ...riskEdit, status: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                >
+                  {['Em Mitigação', 'Controlado', 'Aceite', 'Crítico Aberto'].map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="text-xs space-y-2">
+              <div>
+                <label className="block font-semibold mb-1">Referência de Evidência / Auditoria</label>
+                <input
+                  value={riskEdit.evidenceRef}
+                  onChange={(e) => setRiskEdit({ ...riskEdit, evidenceRef: e.target.value })}
+                  placeholder="Ex: EVD-AUD-2026-041"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Plano de Mitigação</label>
+                <textarea
+                  rows={2}
+                  value={riskEdit.mitigationPlan}
+                  onChange={(e) => setRiskEdit({ ...riskEdit, mitigationPlan: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+              <span className="text-xs font-mono text-slate-600">
+                Nova Exposição: <strong className="text-slate-900">{riskEdit.likelihood * riskEdit.impact}</strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setSelectedRisk(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold">
+                  Cancelar
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">
+                  Guardar Alterações
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </ModuleFrame>
   );
 };
@@ -364,12 +546,28 @@ export const ProjectsTasksModule: React.FC<{
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [viewMode, setViewMode] = useState<'kanban' | 'gantt'>('kanban');
+  const [showTaskForm, setShowTaskForm] = useState(false);
   const [projForm, setProjForm] = useState({ name: '', objective: '', startDate: '2026-12-01', endDate: '2027-03-31', budget: '10000000' });
+  const [taskForm, setTaskForm] = useState({
+    projectId: '',
+    title: '',
+    assigneeName: user.fullName,
+    priority: 'Média',
+    startDate: '2026-12-04',
+    dueDate: '2026-12-20',
+    isMilestone: false,
+  });
 
   const load = async () => {
     setLoading(true);
     try {
-      setData(await apiFetch('/api/projects'));
+      const res = await apiFetch<{ projects: any[]; tasks: any[] }>('/api/projects');
+      setData(res);
+      if (res.projects.length && !taskForm.projectId) {
+        setTaskForm((prev) => ({ ...prev, projectId: String(res.projects[0].id) }));
+      }
+    } catch (e: any) {
+      onNotify('error', 'Erro ao carregar projectos e tarefas', e.message);
     } finally {
       setLoading(false);
     }
@@ -380,21 +578,58 @@ export const ProjectsTasksModule: React.FC<{
   }, []);
 
   const moveTask = async (taskId: number, status: string) => {
-    await apiFetch(`/api/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify({ status }) });
-    onNotify('success', `Tarefa movida para "${status}"`);
-    load();
+    try {
+      await apiFetch(`/api/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      onNotify('success', `Tarefa movida para "${status}"`);
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao mover tarefa', e.message);
+    }
   };
 
   const handleCreateProj = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/projects', { method: 'POST', body: JSON.stringify(projForm) });
-    onNotify('success', 'Projecto criado');
-    setProjForm({ ...projForm, name: '', objective: '' });
-    setTab('records');
-    load();
+    try {
+      await apiFetch('/api/projects', { method: 'POST', body: JSON.stringify(projForm) });
+      onNotify('success', 'Projecto criado');
+      setProjForm({ ...projForm, name: '', objective: '' });
+      setTab('records');
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao criar projecto', e.message);
+    }
+  };
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetProjectId = taskForm.projectId || String(data.projects[0]?.id || '');
+    if (!targetProjectId) {
+      onNotify('error', 'Crie primeiro um projecto para associar tarefas');
+      return;
+    }
+    try {
+      await apiFetch(`/api/projects/${targetProjectId}/tasks`, {
+        method: 'POST',
+        body: JSON.stringify(taskForm),
+      });
+      onNotify('success', taskForm.isMilestone ? 'Marco adicionado ao projecto' : 'Tarefa criada com sucesso');
+      setTaskForm({ ...taskForm, title: '', isMilestone: false });
+      setShowTaskForm(false);
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao adicionar tarefa', e.message);
+    }
   };
 
   const kanbanCols = ['Por Fazer', 'Em Progresso', 'Revisão', 'Concluído'];
+
+  const buildProjExport = (): DocumentExportPayload => ({
+    title: 'Relatório de Progresso — Projectos & Tarefas de TI',
+    reference: `REL-PRJ-${new Date().toISOString().slice(0, 10)}`,
+    issuedBy: user.fullName,
+    columns: ['Código', 'Projecto', 'Gestor', 'Início', 'Fim', 'Execução %', 'Estado'],
+    rows: data.projects.map((p) => [p.projectCode, p.name, p.managerName, p.startDate, p.endDate, `${p.progressPct}%`, p.status]),
+  });
 
   return (
     <ModuleFrame
@@ -411,19 +646,24 @@ export const ProjectsTasksModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Projecto"
       onCreateClick={() => setTab('create')}
-      onExportClick={() =>
-        onOpenExport({
-          title: 'Relatório de Progresso — Projectos & Tarefas de TI',
-          reference: `REL-PRJ-${new Date().toISOString().slice(0, 10)}`,
-          issuedBy: user.fullName,
-          columns: ['Código', 'Projecto', 'Gestor', 'Início', 'Fim', 'Execução %', 'Estado'],
-          rows: data.projects.map((p) => [p.projectCode, p.name, p.managerName, p.startDate, p.endDate, `${p.progressPct}%`, p.status]),
-        })
-      }
+      onExportClick={() => onOpenExport(buildProjExport())}
     >
-      {tab === 'create' ? (
+      {tab === 'reports' ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 text-xs">
+          <h3 className="text-sm font-bold text-slate-900">Relatório de Execução de Projectos & Marcos</h3>
+          <p className="text-slate-600">Exporte o portfólio de projectos de TI, percentagens de conclusão e prazos em PDF, Excel ou CSV.</p>
+          <button
+            type="button"
+            onClick={() => onOpenExport(buildProjExport())}
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
+          >
+            Abrir Pré-Visualização de Relatório
+          </button>
+        </div>
+      ) : tab === 'create' ? (
         <form onSubmit={handleCreateProj} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Criar Novo Projecto de TI</h3>
           <input required placeholder="Nome do Projecto *" value={projForm.name} onChange={(e) => setProjForm({ ...projForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
@@ -437,7 +677,7 @@ export const ProjectsTasksModule: React.FC<{
         </form>
       ) : (
         <div className="space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
               <button
                 type="button"
@@ -454,7 +694,77 @@ export const ProjectsTasksModule: React.FC<{
                 Cronograma Gantt
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowTaskForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+            >
+              <Plus className="w-3.5 h-3.5 text-amber-400" />
+              <span>{showTaskForm ? 'Fechar Formulário de Tarefa' : 'Nova Tarefa / Marco'}</span>
+            </button>
           </div>
+
+          {showTaskForm && (
+            <form onSubmit={handleCreateTask} className="bg-white rounded-2xl border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-6 gap-3 items-end text-xs">
+              <div className="md:col-span-1">
+                <label className="block text-[11px] font-semibold mb-1">Projecto</label>
+                <select
+                  value={taskForm.projectId}
+                  onChange={(e) => setTaskForm({ ...taskForm, projectId: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                >
+                  {data.projects.map((p) => (
+                    <option key={p.id} value={p.id}>{p.projectCode} · {p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-[11px] font-semibold mb-1">Título da Tarefa / Marco *</label>
+                <input
+                  required
+                  value={taskForm.title}
+                  onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
+                  placeholder="Ex: Migração Firewall DC Luanda"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Prioridade</label>
+                <select
+                  value={taskForm.priority}
+                  onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                >
+                  {['Crítica', 'Alta', 'Média', 'Baixa'].map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Prazo Final</label>
+                <input
+                  type="date"
+                  value={taskForm.dueDate}
+                  onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={taskForm.isMilestone}
+                    onChange={(e) => setTaskForm({ ...taskForm, isMilestone: e.target.checked })}
+                  />
+                  <span>Marco</span>
+                </label>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold">
+                  Adicionar
+                </button>
+              </div>
+            </form>
+          )}
 
           {viewMode === 'kanban' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -554,8 +864,9 @@ export const ReportsAndExecutiveModule: React.FC<{
   mode: 'reports-bi' | 'executive-dashboard';
   user: AuthUser;
   lookups: LookupsData;
+  onNotify?: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ mode, user, lookups, onOpenExport }) => {
+}> = ({ mode, user, lookups, onNotify, onOpenExport }) => {
   const [viewMode, setViewMode] = useState<'reports-bi' | 'executive-dashboard'>(mode);
   const [data, setData] = useState<any>(null);
   const [deptFilter, setDeptFilter] = useState('');
@@ -573,6 +884,8 @@ export const ReportsAndExecutiveModule: React.FC<{
       if (deptFilter) qs.set('departmentId', deptFilter);
       if (prioFilter) qs.set('priority', prioFilter);
       setData(await apiFetch(`/api/reports/overview?${qs.toString()}`));
+    } catch (e: any) {
+      onNotify?.('error', 'Erro ao carregar indicadores executivos', e.message);
     } finally {
       setLoading(false);
     }

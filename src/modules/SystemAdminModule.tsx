@@ -188,6 +188,36 @@ export const SystemAdminModule: React.FC<{
         })
       }
     >
+      {tab === 'reports' ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 text-xs">
+          <h3 className="text-sm font-bold text-slate-900">Relatório de Auditoria & Governação Administrativa</h3>
+          <p className="text-slate-600">Exporte a trilha imutável de auditoria administrativa e alterações de configuração em PDF, Excel ou CSV.</p>
+          <button
+            type="button"
+            onClick={() =>
+              onOpenExport({
+                title: 'Relatório de Trilha de Auditoria & Governação Administrativa',
+                reference: `REL-AUD-${new Date().toISOString().slice(0, 10)}`,
+                issuedBy: user.fullName,
+                columns: ['Data/Hora', 'Utilizador', 'Perfil', 'Operação', 'Entidade', 'ID', 'Resultado'],
+                rows: data.auditLogs.map((a) => [
+                  formatDateTimePt(a.createdAt),
+                  a.actorEmail,
+                  a.actorRole,
+                  a.operation,
+                  a.entityType,
+                  a.entityId,
+                  a.result,
+                ]),
+              })
+            }
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
+          >
+            Abrir Pré-Visualização de Relatório
+          </button>
+        </div>
+      ) : (
+        <>
       {/* Sub-Section Switcher */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200">
@@ -441,6 +471,8 @@ export const SystemAdminModule: React.FC<{
             }
           />
         </div>
+      )}
+        </>
       )}
     </ModuleFrame>
   );
