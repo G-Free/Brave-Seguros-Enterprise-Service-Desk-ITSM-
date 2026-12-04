@@ -1,0 +1,623 @@
+import { relations } from 'drizzle-orm';
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
+
+// 1. Organizational Units & Departments
+export const departments = pgTable('departments', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  branch: text('branch').notNull().default('Sede Luanda'),
+  unit: text('unit').notNull().default('Corporativo'),
+  costCenter: text('cost_center').notNull(),
+  managerName: text('manager_name').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 2. Support Teams
+export const teams = pgTable('teams', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull().unique(),
+  departmentId: integer('department_id').references(() => departments.id),
+  supportLevel: text('support_level').notNull().default('N1'),
+  leadName: text('lead_name').notNull(),
+  queueName: text('queue_name').notNull().default('Geral'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 3. RBAC Roles & Granular Permissions
+export const roles = pgTable('roles', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull(),
+  isSystem: boolean('is_system').notNull().default(true),
+  dataScope: text('data_scope').notNull().default('all'), // all | department | team | own
+  permissionsJson: jsonb('permissions_json').$type<Record<string, string[]>>().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 4. Users (linked to Firebase UID and corporate credentials/MFA)
+export const users = pgTable(
+  'users',
+  {
+    id: serial('id').primaryKey(),
+    uid: text('uid').notNull().unique(),
+    email: text('email').notNull().unique(),
+    fullName: text('full_name').notNull(),
+    roleId: integer('role_id').references(() => roles.id).notNull(),
+    departmentId: integer('department_id').references(() => departments.id),
+    teamId: integer('team_id').references(() => teams.id),
+    jobTitle: text('job_title').notNull().default('Colaborador'),
+    phone: text('phone').default(''),
+    avatarUrl: text('avatar_url').default(''),
+    passwordHash: text('password_hash'),
+    mfaEnabled: boolean('mfa_enabled').notNull().default(false),
+    mfaSecret: text('mfa_secret'),
+    status: text('status').notNull().default('Activo'), // Activo | Bloqueado | Desactivado
+    failedLoginAttempts: integer('failed_login_attempts').notNull().default(0),
+    lockedUntil: timestamp('locked_until'),
+    lastLoginAt: timestamp('last_login_at'),
+    notificationPrefsJson: jsonb('notification_prefs_json').$type<{
+      inApp: boolean;
+      email: boolean;
+      teams: boolean;
+      slaAlerts: boolean;
+      approvals: boolean;
+    }>(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('users_email_idx').on(t.email)]
+);
+
+// 5. SLA Policies (Module 06)
+export const slaPolicies = pgTable('sla_policies', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  priority: text('priority').notNull(), // Crítica | Alta | Média | Baixa
+  category: text('category').notNull().default('Geral'),
+  departmentId: integer('department_id').references(() => departments.id),
+  requestType: text('request_type').notNull().default('Todos'),
+  firstResponseMinutes: integer('first_response_minutes').notNull(),
+  resolutionMinutes: integer('resolution_minutes').notNull(),
+  businessHoursOnly: boolean('business_hours_only').notNull().default(true),
+  calendarName: text('calendar_name').notNull().default('Horário Corporativo (08:00–17:30 WAT)'),
+  holidaysJson: jsonb('holidays_json').$type<string[]>().notNull().default([]),
+  escalationPercent: integer('escalation_percent').notNull().default(75),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 6. Service Catalog (Module 10)
+export const serviceCatalog = pgTable('service_catalog', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  category: text('category').notNull(),
+  description: text('description').notNull(),
+  ownerName: text('owner_name').notNull(),
+  departmentId: integer('department_id').references(() => departments.id),
+  criticality: text('criticality').notNull().default('Alta'),
+  availabilityHours: text('availability_hours').notNull().default('24x7'),
+  slaPolicyId: integer('sla_policy_id').references(() => slaPolicies.id),
+  requirements: text('requirements').notNull().default(''),
+  approvalRequired: boolean('approval_required').notNull().default(false),
+  dependenciesText: text('dependencies_text').notNull().default(''),
+  publicationStatus: text('publication_status').notNull().default('Publicado'), // Publicado | Rascunho | Arquivado
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 7. Vendors (Module 13)
+export const vendors = pgTable('vendors', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  taxId: text('tax_id').notNull(),
+  category: text('category').notNull(),
+  contactName: text('contact_name').notNull(),
+  contactEmail: text('contact_email').notNull(),
+  contactPhone: text('contact_phone').notNull(),
+  performanceScore: integer('performance_score').notNull().default(90),
+  status: text('status').notNull().default('Activo'),
+  notes: text('notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 8. Contracts (Module 13)
+export const contracts = pgTable('contracts', {
+  id: serial('id').primaryKey(),
+  contractCode: text('contract_code').notNull().unique(),
+  vendorId: integer('vendor_id').references(() => vendors.id).notNull(),
+  title: text('title').notNull(),
+  servicesCovered: text('services_covered').notNull(),
+  contractValue: numeric('contract_value', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').notNull().default('AOA'),
+  startDate: text('start_date').notNull(),
+  endDate: text('end_date').notNull(),
+  renewalType: text('renewal_type').notNull().default('Renovação Anual'),
+  warrantyTerms: text('warranty_terms').notNull().default(''),
+  contractualSla: text('contractual_sla').notNull().default('99.9%'),
+  status: text('status').notNull().default('Vigente'), // Vigente | A Vencer | Em Renovação | Expirado
+  alertDaysBefore: integer('alert_days_before').notNull().default(45),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 9. Assets (Module 07)
+export const assets = pgTable('assets', {
+  id: serial('id').primaryKey(),
+  assetTag: text('asset_tag').notNull().unique(),
+  name: text('name').notNull(),
+  category: text('category').notNull(),
+  brand: text('brand').notNull(),
+  model: text('model').notNull(),
+  serialNumber: text('serial_number').notNull(),
+  ipAddress: text('ip_address').default(''),
+  macAddress: text('mac_address').default(''),
+  location: text('location').notNull(),
+  departmentId: integer('department_id').references(() => departments.id),
+  ownerUserId: integer('owner_user_id').references(() => users.id),
+  status: text('status').notNull().default('Activo'), // Activo | Em Manutenção | Em Stock | Abatido
+  acquisitionDate: text('acquisition_date').notNull(),
+  acquisitionValue: numeric('acquisition_value', { precision: 14, scale: 2 }).notNull(),
+  currency: text('currency').notNull().default('AOA'),
+  warrantyEnd: text('warranty_end').notNull(),
+  vendorId: integer('vendor_id').references(() => vendors.id),
+  lifecycleStage: text('lifecycle_stage').notNull().default('Em Produção'),
+  maintenanceHistoryJson: jsonb('maintenance_history_json')
+    .$type<Array<{ date: string; description: string; technician: string }>>()
+    .notNull()
+    .default([]),
+  notes: text('notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 10. Configuration Items - CMDB (Module 08)
+export const configurationItems = pgTable('configuration_items', {
+  id: serial('id').primaryKey(),
+  ciCode: text('ci_code').notNull().unique(),
+  name: text('name').notNull(),
+  ciType: text('ci_type').notNull(), // Servidor | Aplicação | Base de Dados | Serviço | Rede | Equipamento | Integração | Sistema Crítico
+  criticality: text('criticality').notNull().default('Crítica'),
+  operationalStatus: text('operational_status').notNull().default('Operacional'),
+  ownerName: text('owner_name').notNull(),
+  serviceId: integer('service_id').references(() => serviceCatalog.id),
+  assetId: integer('asset_id').references(() => assets.id),
+  version: text('version').default('1.0'),
+  environment: text('environment').notNull().default('Produção'),
+  attributesJson: jsonb('attributes_json').$type<Record<string, string>>().notNull().default({}),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 11. CI Relationships (Module 08)
+export const ciRelationships = pgTable('ci_relationships', {
+  id: serial('id').primaryKey(),
+  sourceCiId: integer('source_ci_id').references(() => configurationItems.id).notNull(),
+  targetCiId: integer('target_ci_id').references(() => configurationItems.id).notNull(),
+  relationshipType: text('relationship_type').notNull(), // Depende de | Aloja | Alimenta | Liga-se a
+  impactWeight: text('impact_weight').notNull().default('Alto'),
+  notes: text('notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 12. Tickets - Service Desk Core (Module 01)
+export const tickets = pgTable(
+  'tickets',
+  {
+    id: serial('id').primaryKey(),
+    ticketNumber: text('ticket_number').notNull().unique(),
+    type: text('type').notNull().default('Incidente'), // Incidente | Pedido de Serviço | Dúvida
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    requesterId: integer('requester_id').references(() => users.id),
+    requesterName: text('requester_name').notNull(),
+    departmentId: integer('department_id').references(() => departments.id),
+    category: text('category').notNull(),
+    subcategory: text('subcategory').notNull().default('Geral'),
+    serviceId: integer('service_id').references(() => serviceCatalog.id),
+    assetId: integer('asset_id').references(() => assets.id),
+    impact: text('impact').notNull().default('Médio'), // Alto | Médio | Baixo
+    urgency: text('urgency').notNull().default('Média'), // Alta | Média | Baixa
+    priority: text('priority').notNull().default('Média'), // Crítica | Alta | Média | Baixa
+    status: text('status').notNull().default('Novo'),
+    assigneeId: integer('assignee_id').references(() => users.id),
+    assigneeName: text('assignee_name').default(''),
+    teamId: integer('team_id').references(() => teams.id),
+    supportGroup: text('support_group').notNull().default('Service Desk N1'),
+    slaPolicyId: integer('sla_policy_id').references(() => slaPolicies.id),
+    responseDueAt: timestamp('response_due_at'),
+    resolutionDueAt: timestamp('resolution_due_at'),
+    firstRespondedAt: timestamp('first_responded_at'),
+    resolvedAt: timestamp('resolved_at'),
+    closedAt: timestamp('closed_at'),
+    slaPaused: boolean('sla_paused').notNull().default(false),
+    rootCause: text('root_cause').default(''),
+    resolutionSummary: text('resolution_summary').default(''),
+    satisfactionScore: integer('satisfaction_score'),
+    approvalStatus: text('approval_status').default('Não Requerida'),
+    relatedTicketId: integer('related_ticket_id'),
+    duplicateOfId: integer('duplicate_of_id'),
+    isArchived: boolean('is_archived').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [index('tickets_status_idx').on(t.status), index('tickets_priority_idx').on(t.priority)]
+);
+
+// 13. Ticket Comments & Attachments
+export const ticketComments = pgTable('ticket_comments', {
+  id: serial('id').primaryKey(),
+  ticketId: integer('ticket_id').references(() => tickets.id).notNull(),
+  authorId: integer('author_id').references(() => users.id),
+  authorName: text('author_name').notNull(),
+  body: text('body').notNull(),
+  isInternal: boolean('is_internal').notNull().default(false),
+  attachmentName: text('attachment_name'),
+  attachmentSize: text('attachment_size'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 14. Ticket History
+export const ticketHistory = pgTable('ticket_history', {
+  id: serial('id').primaryKey(),
+  ticketId: integer('ticket_id').references(() => tickets.id).notNull(),
+  actorId: integer('actor_id').references(() => users.id),
+  actorName: text('actor_name').notNull(),
+  field: text('field').notNull(),
+  oldValue: text('old_value').default(''),
+  newValue: text('new_value').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 15. SLA Events
+export const slaEvents = pgTable('sla_events', {
+  id: serial('id').primaryKey(),
+  ticketId: integer('ticket_id').references(() => tickets.id).notNull(),
+  policyId: integer('policy_id').references(() => slaPolicies.id),
+  eventType: text('event_type').notNull(), // Alerta 75% | Incumprimento | Pausa | Retoma | Cumprido
+  targetAt: timestamp('target_at'),
+  triggeredAt: timestamp('triggered_at').defaultNow().notNull(),
+  pausedMinutes: integer('paused_minutes').notNull().default(0),
+  breached: boolean('breached').notNull().default(false),
+  notes: text('notes').default(''),
+});
+
+// 16. Incidents & Major Incident War Room (Module 02)
+export const incidents = pgTable('incidents', {
+  id: serial('id').primaryKey(),
+  incidentCode: text('incident_code').notNull().unique(),
+  ticketId: integer('ticket_id').references(() => tickets.id),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  serviceId: integer('service_id').references(() => serviceCatalog.id),
+  severity: text('severity').notNull().default('Alta'), // Crítica | Alta | Média | Baixa
+  impactAnalysis: text('impact_analysis').notNull().default(''),
+  isMajor: boolean('is_major').notNull().default(false),
+  warRoomCode: text('war_room_code').default(''),
+  commanderName: text('commander_name').notNull(),
+  teamsInvolved: text('teams_involved').notNull().default(''),
+  timelineJson: jsonb('timeline_json')
+    .$type<Array<{ timestamp: string; author: string; entry: string }>>()
+    .notNull()
+    .default([]),
+  commPlan: text('comm_plan').default(''),
+  status: text('status').notNull().default('Em Curso'), // Novo | Em Curso | Mitigado | Resolvido | Encerrado
+  recoveryPlan: text('recovery_plan').default(''),
+  knownError: text('known_error').default(''),
+  postIncidentReport: text('post_incident_report').default(''),
+  resolvedAt: timestamp('resolved_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 17. Problems & Known Errors (Module 03)
+export const problems = pgTable('problems', {
+  id: serial('id').primaryKey(),
+  problemCode: text('problem_code').notNull().unique(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  status: text('status').notNull().default('Em Análise'), // Identificado | Em Análise | Erro Conhecido | Em Remediação | Resolvido
+  priority: text('priority').notNull().default('Alta'),
+  category: text('category').notNull(),
+  serviceId: integer('service_id').references(() => serviceCatalog.id),
+  ownerName: text('owner_name').notNull(),
+  linkedIncidentIds: jsonb('linked_incident_ids').$type<string[]>().notNull().default([]),
+  fiveWhysJson: jsonb('five_whys_json').$type<string[]>().notNull().default([]),
+  ishikawaJson: jsonb('ishikawa_json')
+    .$type<Record<string, string[]>>()
+    .notNull()
+    .default({}),
+  rootCause: text('root_cause').default(''),
+  knownErrorCode: text('known_error_code').default(''),
+  workaround: text('workaround').default(''),
+  remediationPlan: text('remediation_plan').default(''),
+  effectivenessRating: text('effectiveness_rating').default('Pendente'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 18. Change Management & CAB (Module 04)
+export const changes = pgTable('changes', {
+  id: serial('id').primaryKey(),
+  rfcCode: text('rfc_code').notNull().unique(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  changeType: text('change_type').notNull().default('Normal'), // Standard | Normal | Emergency
+  riskLevel: text('risk_level').notNull().default('Médio'), // Crítico | Alto | Médio | Baixo
+  impactAnalysis: text('impact_analysis').notNull().default(''),
+  implementationPlan: text('implementation_plan').notNull(),
+  rollbackPlan: text('rollback_plan').notNull(),
+  technicalApproval: text('technical_approval').notNull().default('Pendente'),
+  businessApproval: text('business_approval').notNull().default('Pendente'),
+  cabStatus: text('cab_status').notNull().default('Aguarda CAB'),
+  cabMembers: text('cab_members').notNull().default(''),
+  scheduledStart: text('scheduled_start').notNull(),
+  scheduledEnd: text('scheduled_end').notNull(),
+  maintenanceWindow: text('maintenance_window').notNull(),
+  conflictDetected: boolean('conflict_detected').notNull().default(false),
+  executionNotes: text('execution_notes').default(''),
+  postValidation: text('post_validation').default(''),
+  status: text('status').notNull().default('Submetida'), // Submetida | Avaliação | Aprovada | Agendada | Em Execução | Validação | Concluída | Rejeitada
+  requesterName: text('requester_name').notNull(),
+  serviceId: integer('service_id').references(() => serviceCatalog.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 19. Service Requests (Module 05)
+export const serviceRequests = pgTable('service_requests', {
+  id: serial('id').primaryKey(),
+  requestCode: text('request_code').notNull().unique(),
+  catalogItemId: integer('catalog_item_id').references(() => serviceCatalog.id),
+  ticketId: integer('ticket_id').references(() => tickets.id),
+  requesterId: integer('requester_id').references(() => users.id),
+  requesterName: text('requester_name').notNull(),
+  departmentId: integer('department_id').references(() => departments.id),
+  requestType: text('request_type').notNull(),
+  formDataJson: jsonb('form_data_json').$type<Record<string, string>>().notNull().default({}),
+  approvalStatus: text('approval_status').notNull().default('Pendente'), // Pendente | Aprovado | Rejeitado
+  approverName: text('approver_name').default(''),
+  fulfillmentStatus: text('fulfillment_status').notNull().default('Em Fila'), // Em Fila | Em Execução | Concluído | Cancelado
+  workflowStage: text('workflow_stage').notNull().default('Aprovação do Responsável'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 20. Knowledge Base (Module 09)
+export const knowledgeArticles = pgTable('knowledge_articles', {
+  id: serial('id').primaryKey(),
+  articleCode: text('article_code').notNull().unique(),
+  title: text('title').notNull(),
+  category: text('category').notNull(),
+  tags: text('tags').notNull().default(''),
+  summary: text('summary').notNull(),
+  content: text('content').notNull(),
+  authorName: text('author_name').notNull(),
+  version: text('version').notNull().default('1.0'),
+  editorialStatus: text('editorial_status').notNull().default('Publicado'), // Rascunho | Em Revisão | Publicado | Arquivado
+  approvedBy: text('approved_by').default(''),
+  reviewDate: text('review_date').notNull(),
+  accessLevel: text('access_level').notNull().default('Interno TI & Colaboradores'),
+  helpfulCount: integer('helpful_count').notNull().default(0),
+  notHelpfulCount: integer('not_helpful_count').notNull().default(0),
+  viewsCount: integer('views_count').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 21. IT Operations & Monitoring (Module 12)
+export const itOperations = pgTable('it_operations', {
+  id: serial('id').primaryKey(),
+  checkCode: text('check_code').notNull().unique(),
+  targetName: text('target_name').notNull(),
+  targetType: text('target_type').notNull(), // Servidor | Aplicação | Rede | Base de Dados
+  status: text('status').notNull().default('Operacional'), // Operacional | Degradado | Crítico | Em Manutenção
+  availabilityPct: numeric('availability_pct', { precision: 5, scale: 2 }).notNull().default('99.95'),
+  cpuLoad: integer('cpu_load').notNull().default(35),
+  memoryLoad: integer('memory_load').notNull().default(52),
+  latencyMs: integer('latency_ms').notNull().default(18),
+  capacityNote: text('capacity_note').default(''),
+  maintenanceType: text('maintenance_type').default('Preventiva'),
+  maintenanceWindow: text('maintenance_window').default('Domingos 02:00–04:00'),
+  lastIntervention: text('last_intervention').default(''),
+  alertMessage: text('alert_message').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 22. IT Financial Management (Module 14)
+export const financialRecords = pgTable('financial_records', {
+  id: serial('id').primaryKey(),
+  refCode: text('ref_code').notNull().unique(),
+  recordType: text('record_type').notNull(), // OPEX | CAPEX
+  category: text('category').notNull(), // Licenciamento | Infra-estrutura | Manutenção | Fornecedores | Projectos
+  description: text('description').notNull(),
+  departmentId: integer('department_id').references(() => departments.id),
+  serviceId: integer('service_id').references(() => serviceCatalog.id),
+  assetId: integer('asset_id').references(() => assets.id),
+  vendorId: integer('vendor_id').references(() => vendors.id),
+  budgetAmount: numeric('budget_amount', { precision: 15, scale: 2 }).notNull(),
+  actualAmount: numeric('actual_amount', { precision: 15, scale: 2 }).notNull(),
+  currency: text('currency').notNull().default('AOA'),
+  fiscalPeriod: text('fiscal_period').notNull().default('2026-Q4'),
+  roiPercent: numeric('roi_percent', { precision: 6, scale: 2 }).default('0'),
+  varianceNotes: text('variance_notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 23. IT Risk & Compliance (Module 15)
+export const risks = pgTable('risks', {
+  id: serial('id').primaryKey(),
+  riskCode: text('risk_code').notNull().unique(),
+  title: text('title').notNull(),
+  category: text('category').notNull(),
+  framework: text('framework').notNull().default('ISO 27001 / COBIT 2019'),
+  likelihood: integer('likelihood').notNull().default(3), // 1..5
+  impact: integer('impact').notNull().default(4), // 1..5
+  exposureScore: integer('exposure_score').notNull().default(12),
+  exposureLevel: text('exposure_level').notNull().default('Alto'), // Crítico | Alto | Médio | Baixo
+  ownerName: text('owner_name').notNull(),
+  status: text('status').notNull().default('Em Mitigação'), // Identificado | Em Mitigação | Controlado | Não Conformidade
+  controlDescription: text('control_description').notNull(),
+  evidenceRef: text('evidence_ref').default(''),
+  mitigationPlan: text('mitigation_plan').notNull(),
+  effectiveness: text('effectiveness').notNull().default('Parcial'),
+  auditFinding: text('audit_finding').default(''),
+  actionPlan: text('action_plan').default(''),
+  dueDate: text('due_date').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 24. Projects (Module 16)
+export const projects = pgTable('projects', {
+  id: serial('id').primaryKey(),
+  projectCode: text('project_code').notNull().unique(),
+  name: text('name').notNull(),
+  objective: text('objective').notNull(),
+  managerName: text('manager_name').notNull(),
+  teamName: text('team_name').notNull(),
+  status: text('status').notNull().default('Em Curso'), // Planeado | Em Curso | Em Risco | Concluído
+  startDate: text('start_date').notNull(),
+  endDate: text('end_date').notNull(),
+  progressPct: integer('progress_pct').notNull().default(0),
+  budget: numeric('budget', { precision: 15, scale: 2 }).notNull().default('0'),
+  currency: text('currency').notNull().default('AOA'),
+  linkedRefs: text('linked_refs').default(''),
+  risksSummary: text('risks_summary').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 25. Project Tasks & Subtasks (Module 16)
+export const projectTasks = pgTable('project_tasks', {
+  id: serial('id').primaryKey(),
+  projectId: integer('project_id').references(() => projects.id).notNull(),
+  parentTaskId: integer('parent_task_id'),
+  title: text('title').notNull(),
+  assigneeName: text('assignee_name').notNull(),
+  status: text('status').notNull().default('Por Fazer'), // Por Fazer | Em Progresso | Revisão | Concluído
+  priority: text('priority').notNull().default('Média'),
+  startDate: text('start_date').notNull(),
+  dueDate: text('due_date').notNull(),
+  progressPct: integer('progress_pct').notNull().default(0),
+  isMilestone: boolean('is_milestone').notNull().default(false),
+  dependsOnTaskId: integer('depends_on_task_id'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 26. Workflows & Automation Rules
+export const workflows = pgTable('workflows', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  triggerEntity: text('trigger_entity').notNull(), // Ticket | Incidente | Pedido | Mudança | Activo | Contrato
+  conditionExpr: text('condition_expr').notNull(),
+  actionExpr: text('action_expr').notNull(),
+  description: text('description').notNull(),
+  active: boolean('active').notNull().default(true),
+  executionCount: integer('execution_count').notNull().default(0),
+  lastExecutedAt: timestamp('last_executed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 27. Workflow Executions
+export const workflowExecutions = pgTable('workflow_executions', {
+  id: serial('id').primaryKey(),
+  workflowId: integer('workflow_id').references(() => workflows.id).notNull(),
+  entityType: text('entity_type').notNull(),
+  entityRef: text('entity_ref').notNull(),
+  conditionMatched: boolean('condition_matched').notNull().default(true),
+  actionTaken: text('action_taken').notNull(),
+  resultStatus: text('result_status').notNull().default('Executado'),
+  details: text('details').default(''),
+  executedAt: timestamp('executed_at').defaultNow().notNull(),
+});
+
+// 28. Notifications
+export const notifications = pgTable('notifications', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id),
+  channel: text('channel').notNull().default('In-App'), // In-App | Email | Teams
+  eventType: text('event_type').notNull(),
+  title: text('title').notNull(),
+  message: text('message').notNull(),
+  linkModule: text('link_module').default('service-desk'),
+  linkEntityId: text('link_entity_id').default(''),
+  isRead: boolean('is_read').notNull().default(false),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 29. Immutable Audit Logs (Module 18 & Security Governance)
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: serial('id').primaryKey(),
+    actorId: integer('actor_id').references(() => users.id),
+    actorEmail: text('actor_email').notNull(),
+    actorRole: text('actor_role').notNull(),
+    operation: text('operation').notNull(), // CREATE | UPDATE | ARCHIVE | APPROVE | LOGIN | LOGOUT | MFA_VERIFY | EXPORT | CONFIG
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    oldValueJson: jsonb('old_value_json').$type<Record<string, unknown> | null>(),
+    newValueJson: jsonb('new_value_json').$type<Record<string, unknown> | null>(),
+    origin: text('origin').notNull().default('Web Console'),
+    result: text('result').notNull().default('Sucesso'), // Sucesso | Negado | Erro
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('audit_entity_idx').on(t.entityType, t.entityId)]
+);
+
+// 30. System Settings (Module 18)
+export const systemSettings = pgTable('system_settings', {
+  id: serial('id').primaryKey(),
+  settingKey: text('setting_key').notNull().unique(),
+  category: text('category').notNull(),
+  settingValueJson: jsonb('setting_value_json').$type<Record<string, unknown>>().notNull(),
+  updatedBy: text('updated_by').notNull().default('Sistema'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 31. External Integrations (Module 18)
+export const integrations = pgTable('integrations', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  integrationType: text('integration_type').notNull(), // Webhook | SMTP | LDAP/AD | Entra ID | Monitorização | Microsoft Teams | API
+  endpointUrl: text('endpoint_url').notNull(),
+  authMode: text('auth_mode').notNull().default('Bearer Token'),
+  status: text('status').notNull().default('Configurado'), // Activo | Configurado | Inactivo
+  configJson: jsonb('config_json').$type<Record<string, string>>().notNull().default({}),
+  lastSyncAt: timestamp('last_sync_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// Relations
+export const usersRelations = relations(users, ({ one }) => ({
+  role: one(roles, { fields: [users.roleId], references: [roles.id] }),
+  department: one(departments, { fields: [users.departmentId], references: [departments.id] }),
+  team: one(teams, { fields: [users.teamId], references: [teams.id] }),
+}));
+
+export const ticketsRelations = relations(tickets, ({ one, many }) => ({
+  department: one(departments, { fields: [tickets.departmentId], references: [departments.id] }),
+  service: one(serviceCatalog, { fields: [tickets.serviceId], references: [serviceCatalog.id] }),
+  asset: one(assets, { fields: [tickets.assetId], references: [assets.id] }),
+  comments: many(ticketComments),
+  history: many(ticketHistory),
+}));
+
+export const ticketCommentsRelations = relations(ticketComments, ({ one }) => ({
+  ticket: one(tickets, { fields: [ticketComments.ticketId], references: [tickets.id] }),
+}));
+
+export const ticketHistoryRelations = relations(ticketHistory, ({ one }) => ({
+  ticket: one(tickets, { fields: [ticketHistory.ticketId], references: [tickets.id] }),
+}));
+
+export const projectTasksRelations = relations(projectTasks, ({ one }) => ({
+  project: one(projects, { fields: [projectTasks.projectId], references: [projects.id] }),
+}));

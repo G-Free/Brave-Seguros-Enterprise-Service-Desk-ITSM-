@@ -1,0 +1,67 @@
+// Session token is held strictly in JS memory (never localStorage or sessionStorage)
+let inMemoryToken: string | null = null;
+
+export function setAuthToken(token: string | null) {
+  inMemoryToken = token;
+}
+
+export function getAuthToken(): string | null {
+  return inMemoryToken;
+}
+
+export async function apiFetch<T = any>(
+  url: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> | undefined),
+  };
+
+  if (inMemoryToken) {
+    headers['Authorization'] = `Bearer ${inMemoryToken}`;
+  }
+
+  const res = await fetch(url, {
+    ...options,
+    headers,
+  });
+
+  if (!res.ok) {
+    let errMsg = `Erro HTTP ${res.status}`;
+    try {
+      const parsed = await res.json();
+      if (parsed?.error) errMsg = parsed.error;
+    } catch {
+      // ignore json parse failure
+    }
+    throw new Error(errMsg);
+  }
+
+  return res.json() as Promise<T>;
+}
+
+export function formatCurrency(value: number | string, currency = 'AOA'): string {
+  const num = typeof value === 'string' ? parseFloat(value) : value;
+  const safe = Number.isFinite(num) ? num : 0;
+  if (currency === 'AOA') {
+    return `${safe.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} AOA`;
+  }
+  if (currency === 'USD') {
+    return `$${safe.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  return `€${safe.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function formatDateTimePt(value: string | Date | null | undefined): string {
+  if (!value) return '—';
+  const d = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString('pt-PT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
