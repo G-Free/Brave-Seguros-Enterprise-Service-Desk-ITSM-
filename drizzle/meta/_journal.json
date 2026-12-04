@@ -29,6 +29,13 @@
       "when": 1796418232081,
       "tag": "0003_hot_path_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796421308220,
+      "tag": "0004_must_change_password",
+      "breakpoints": true
     }
   ]
 }

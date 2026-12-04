@@ -164,7 +164,9 @@ router.post('/auth/login', validate('POST /auth/login'), async (req, res) => {
 
     const normalizedEmail = String(email).trim().toLowerCase();
     if (
-      (await rateLimitHit(`login-ip:${clientIp(req)}`, 30, 15 * 60000)) ||
+      // Per-IP limit is generous because a whole office shares one NAT address;
+      // the per-account limit is what stops password guessing.
+      (await rateLimitHit(`login-ip:${clientIp(req)}`, Number(process.env.LOGIN_IP_LIMIT) || 300, 15 * 60000)) ||
       (await rateLimitHit(`login-acct:${normalizedEmail}`, 10, 15 * 60000))
     ) {
       return res.status(429).json({ error: 'Demasiadas tentativas de autenticação. Aguarde 15 minutos.' });
@@ -253,7 +255,7 @@ router.post('/auth/login', validate('POST /auth/login'), async (req, res) => {
       origin: 'Email/Password',
     });
 
-    deliverSession(req, res, token, ttlHours);
+    deliverSession(req, res, token, ttlHours, { mustChangePassword: user.mustChangePassword });
   } catch (err) {
     console.error('Login error:', err);
     res.status(500).json({ error: 'Erro interno na autenticação.' });
@@ -376,7 +378,11 @@ router.patch('/auth/preferences', validate('PATCH /auth/preferences'), requireAu
       }
       const policyErr = validatePasswordPolicy(newPassword.trim());
       if (policyErr) return res.status(400).json({ error: policyErr });
+      if (row.passwordHash && verifyPassword(newPassword.trim(), row.passwordHash)) {
+        return res.status(400).json({ error: 'A nova palavra-passe deve ser diferente da actual.' });
+      }
       updates.passwordHash = hashPassword(newPassword.trim());
+      updates.mustChangePassword = false;
       updates.tokenVersion = (row.tokenVersion ?? 0) + 1; // revoke other sessions
       newToken = await issueSession({ ...row, tokenVersion: (row.tokenVersion ?? 0) + 1 }, 8);
     }

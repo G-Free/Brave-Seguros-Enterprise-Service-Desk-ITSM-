@@ -49,6 +49,7 @@ export interface AuthUser {
   avatarUrl: string;
   status: string;
   mfaEnabled: boolean;
+  mustChangePassword?: boolean;
   roleId: number;
   roleCode: string;
   roleName: string;

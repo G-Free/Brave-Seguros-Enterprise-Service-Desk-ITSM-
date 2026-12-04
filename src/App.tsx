@@ -10,6 +10,7 @@ import type { DocumentExportPayload } from './lib/exportDocs';
 import { AuthUser, LookupsData, ModuleId, ToastMessage } from './types/itsm';
 import { BraveSegurosLogo, ToastContainer } from './components/BrandUI';
 import { AuthScreen } from './components/AuthScreen';
+import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { GlobalShell } from './components/GlobalShell';
 import { HubCentral } from './components/HubCentral';
 // Code-splitting: each ITSM module (and the PDF/Excel exporter) loads on demand.
@@ -25,7 +26,7 @@ const KnowledgeBaseModule = lazy(() => import('./modules/AssetsAndServicesModule
 const ServiceCatalogModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.ServiceCatalogModule })));
 const ContractsVendorsModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.ContractsVendorsModule })));
 const ItOperationsModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.ItOperationsModule })));
-const UserAccessModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.UserAccessModule })));
+const UserAccessModule = lazy(() => import('./modules/UserAccessModule').then((m) => ({ default: m.UserAccessModule })));
 const ItFinancialModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ItFinancialModule })));
 const ProjectsTasksModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ProjectsTasksModule })));
 const ReportsAndExecutiveModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ReportsAndExecutiveModule })));
@@ -77,8 +78,15 @@ export default function App() {
   }, []);
 
   const hydrateSession = useCallback(async () => {
+    const meFirst = await apiFetch<{ user: AuthUser }>('/api/auth/me');
+    if (meFirst.user.mustChangePassword) {
+      // Temporary password: only the password-change screen is available until it is replaced.
+      setAuthUser(meFirst.user);
+      setLookups(null);
+      return;
+    }
     const [meRes, lkp, hub, statusRes] = await Promise.all([
-      apiFetch<{ user: AuthUser }>('/api/auth/me'),
+      Promise.resolve(meFirst),
       apiFetch<LookupsData>('/api/lookups'),
       apiFetch<{
         moduleMetrics: Record<string, { count: number; alertCount: number; status: string }>;
@@ -159,6 +167,22 @@ export default function App() {
           A validar credenciais e serviços corporativos...
         </p>
       </div>
+    );
+  }
+
+  if (authUser?.mustChangePassword) {
+    return (
+      <>
+        <ForcePasswordChange
+          user={authUser}
+          onDone={async () => {
+            await hydrateSession();
+            notify('success', 'Palavra-passe definida', 'Bem-vindo à plataforma.');
+          }}
+          onLogout={handleLogout}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
     );
   }
 

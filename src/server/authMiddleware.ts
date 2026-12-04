@@ -14,6 +14,7 @@ export interface AuthenticatedUser {
   avatarUrl: string;
   status: string;
   mfaEnabled: boolean;
+  mustChangePassword: boolean;
   roleId: number;
   roleCode: string;
   roleName: string;
@@ -61,6 +62,7 @@ async function buildContext(user: typeof users.$inferSelect): Promise<Authentica
     avatarUrl: user.avatarUrl || '',
     status: user.status,
     mfaEnabled: user.mfaEnabled,
+    mustChangePassword: user.mustChangePassword,
     roleId: user.roleId,
     roleCode,
     roleName: roleRow?.name || 'Colaborador',
@@ -137,6 +139,15 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
       return res.status(403).json({
         error: `Acesso interdito: conta encontra-se no estado "${authUser.status}". Contacte a Segurança de TI.`,
       });
+    }
+
+    // Temporary password set by an administrator: only the password-change flow is allowed.
+    if (authUser.mustChangePassword) {
+      const path = (req.originalUrl || '').split('?')[0];
+      const allowed = ['/api/auth/me', '/api/auth/preferences', '/api/auth/logout'];
+      if (!allowed.includes(path)) {
+        return res.status(403).json({ error: 'Defina uma nova palavra-passe para continuar.', code: 'PASSWORD_CHANGE_REQUIRED' });
+      }
     }
 
     req.authUser = authUser;

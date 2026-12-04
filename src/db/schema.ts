@@ -68,6 +68,7 @@ export const users = pgTable(
     lockedUntil: timestamp('locked_until'),
     lastLoginAt: timestamp('last_login_at'),
     tokenVersion: integer('token_version').notNull().default(0),
+    mustChangePassword: boolean('must_change_password').notNull().default(false),
     notificationPrefsJson: jsonb('notification_prefs_json').$type<{
       inApp: boolean;
       email: boolean;

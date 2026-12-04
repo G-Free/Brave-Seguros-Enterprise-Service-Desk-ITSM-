@@ -60,15 +60,24 @@ const STRICT: Record<string, ZodTypeAny> = {
   'POST /auth/mfa/disable': z.object({ code: z.string().max(10).optional() }).strip(),
   'POST /users': z.object({
     email, fullName: z.string().trim().min(2).max(120), roleId: idLike, departmentId: idLike.optional(), teamId: idLike.optional(),
-    jobTitle: short.optional(), mfaEnabled: boolLike.optional(), initialPassword: z.string().max(128).optional(),
+    jobTitle: short.optional(), phone: z.string().max(40).optional(), mfaEnabled: boolLike.optional(), initialPassword: z.string().max(128).optional(),
   }).strip(),
   'PATCH /users/:id': z.object({
-    roleId: idLike.optional(), departmentId: idLike.optional(), mfaEnabled: boolLike.optional(),
+    fullName: z.string().trim().min(2).max(120).optional(), email: email.optional(), jobTitle: short.optional(),
+    phone: z.string().max(40).optional(), roleId: idLike.optional(), departmentId: idLike.optional(), teamId: idLike.optional(),
     status: z.enum(['Activo', 'Bloqueado', 'Desactivado', 'Suspenso']).optional(),
+  }).strip(),
+  'POST /users/:id/reset-password': z.object({ newPassword: z.string().max(128).optional() }).strip(),
+  'POST /users/:id/unlock': z.object({}).strip(),
+  'POST /users/:id/reset-mfa': z.object({}).strip(),
+  'POST /users/:id/revoke-sessions': z.object({}).strip(),
+  'PATCH /roles/:id': z.object({
+    name: z.string().trim().min(2).max(80).optional(), description: short.optional(),
+    dataScope: z.enum(['own', 'team', 'department', 'all']).optional(), permissionsJson: permissions.optional(),
   }).strip(),
   'POST /roles': z.object({
     name: z.string().trim().min(2).max(80), code: z.string().regex(/^[a-z0-9_]{2,40}$/).optional(), description: short.optional(),
-    dataScope: z.enum(['own', 'department', 'all']).optional(), permissionsJson: permissions.optional(),
+    dataScope: z.enum(['own', 'team', 'department', 'all']).optional(), permissionsJson: permissions.optional(),
   }).strip(),
   'POST /tickets': generic(['assetId', 'assigneeId', 'assigneeName', 'departmentId', 'relatedTicketId', 'requesterName', 'serviceId', 'subcategory', 'supportGroup', 'teamId', 'type', 'urgency', 'impact']).extend({
     title: z.string().trim().min(3).max(300), description: z.string().trim().min(1).max(50_000), category: z.string().trim().min(1).max(120),
