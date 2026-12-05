@@ -491,5 +491,167 @@ const dosLc = await api(`/api/tickets/${pt.json.id}/dossier`, { token: adm4 });
 check('dossiê: reaberturas contadas e confirmação do requerente', dosLc.json?.ticket?.reopenCount === 1 && Boolean(dosLc.json?.ticket?.requesterConfirmedAt) && dosLc.json?.lifecycle?.length === 6);
 check('admin apaga regra', (await api(`/api/routing-rules/${nr.json.id}`, { method: 'DELETE', token: adm4 })).status === 200);
 
+// ── Suite ITSM: SLA proactivo, recorrência, eventos, mudanças, pedidos multi-tarefa, licenças, finanças, GRC, projectos
+const yr = new Date().getFullYear();
+const tdy = new Date().toISOString().slice(0, 10);
+const plusDays = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+
+// SLA em risco e execução das automatismos
+const atRisk = await api('/api/sla/at-risk', { token: adm4 });
+check('SLA: lista de tickets em risco', atRisk.status === 200 && Array.isArray(atRisk.json?.rows) && typeof atRisk.json?.totals?.breached === 'number');
+check('SLA: colaborador sem acesso à lista em risco', (await api('/api/sla/at-risk', { token: colabTok })).status === 403);
+const auto = await api('/api/automation/run', { method: 'POST', token: adm4 });
+check('automatismos: escalonamento SLA, fecho, recorrência e renovações', auto.status === 200 && auto.json?.sla && 'renewalAlerts' in auto.json, JSON.stringify(auto.json));
+
+// Incidentes recorrentes → problema
+const rec = [];
+for (let i = 0; i < 3; i++) {
+  const t = await api('/api/tickets', { method: 'POST', token: adm4, body: { title: `Impressora rede piso ${i + 2} sem imprimir spooler`, description: 'Spooler pára e a impressora de rede deixa de imprimir', category: 'Equipamentos', impact: 'Baixo', urgency: 'Média', type: 'Incidente' } });
+  rec.push(t.json.id);
+}
+const recur = await api('/api/problems/recurrence', { token: adm4 });
+const cl = recur.json?.find((c) => rec.every((rid) => c.tickets.some((t) => t.id === rid)));
+check('recorrência: três incidentes semelhantes agrupados', Boolean(cl), JSON.stringify(recur.json)?.slice(0, 300));
+const prb = await api('/api/problems/from-recurrence', { method: 'POST', token: adm4, body: { ticketIds: rec } });
+check('recorrência: problema aberto e incidentes ligados', prb.status === 201 && prb.json?.linkedIncidentIds?.length === 3, JSON.stringify(prb.json));
+check('recorrência: incidentes ligados saem da lista', !(await api('/api/problems/recurrence', { token: adm4 })).json?.some((c) => c.tickets.some((t) => rec.includes(t.id))));
+
+// Gestão de eventos
+const ev1 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'Zabbix', node: 'SRV-CORE-DB01', severity: 'Crítico', message: 'Disco /data a 98% de ocupação' } });
+check('eventos: crítico cria incidente automaticamente', ev1.status === 201 && ev1.json?.action === 'Criar incidente' && Boolean(ev1.json?.event?.ticketId) && Boolean(ev1.json?.event?.incidentId), JSON.stringify(ev1.json));
+const ev2 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'Zabbix', node: 'SRV-CORE-DB01', severity: 'Crítico', message: 'Disco /data a 99% de ocupação' } });
+check('eventos: repetição é deduplicada (sem novo ticket)', ev2.json?.outcome === 'deduplicated' && ev2.json?.event?.occurrences === 2 && ev2.json?.event?.ticketId === ev1.json.event.ticketId, JSON.stringify(ev2.json));
+const ev3 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'Zabbix', node: 'SRV-CORE-DB01', severity: 'Maior', message: 'Latência de I/O elevada' } });
+check('eventos: alerta do mesmo nó correlaciona com o ticket aberto', ev3.json?.correlated === true && ev3.json?.event?.ticketId === ev1.json.event.ticketId, JSON.stringify(ev3.json));
+const ev4 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'PRTG', node: 'SW-AGENCIA-07', severity: 'Aviso', message: 'CPU a 80%' } });
+check('eventos: aviso só regista', ev4.json?.action === 'Apenas registar' && !ev4.json?.event?.ticketId);
+const ok1 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'Zabbix', node: 'SRV-CORE-DB01', severity: 'Crítico', message: 'Disco /data a 97% de ocupação', state: 'ok' } });
+check('eventos: recuperação fecha o evento', ok1.json?.outcome === 'resolved');
+check('eventos: ingestão sem chave recusada', (await api('/api/events/ingest', { method: 'POST', body: { node: 'x', message: 'teste alerta' } })).status === 401);
+const key = await api('/api/events/ingest-key', { method: 'POST', token: adm4 });
+check('eventos: chave de integração gerada', key.status === 200 && /^evk_/.test(key.json?.key || ''));
+const ing = await api('/api/events/ingest', { method: 'POST', headers: { 'X-Event-Key': key.json.key }, body: { events: [{ source: 'Azure Monitor', node: 'APP-PORTAL-MED', severity: 'Maior', message: 'HTTP 502 acima do limiar' }] } });
+check('eventos: ingestão com chave cria incidente', ing.status === 202 && ing.json?.results?.[0]?.outcome === 'created' && Boolean(ing.json.results[0].ticketId), JSON.stringify(ing.json));
+check('eventos: colaborador não vê eventos', (await api('/api/events', { token: colabTok })).status === 403);
+const er = await api('/api/event-rules', { method: 'POST', token: adm4, body: { name: 'Regra e2e eventos', sortOrder: 1, action: 'Ignorar', matchText: 'teste-e2e-ignorar' } });
+check('eventos: regra configurável', er.status === 201);
+const ev5 = await api('/api/events', { method: 'POST', token: adm4, body: { node: 'X', severity: 'Crítico', message: 'teste-e2e-ignorar alerta' } });
+check('eventos: regra "Ignorar" aplicada', ev5.json?.event?.status === 'Ignorado' && !ev5.json?.event?.ticketId);
+
+// Mudanças: plano de testes, resultados e fecho com reversão
+const chg = await api('/api/changes', { method: 'POST', token: adm4, body: { title: 'Upgrade e2e motor BD', description: 'Upgrade de versão', implementationPlan: 'Passos de upgrade', rollbackPlan: 'Restaurar snapshot', scheduledStart: plusDays(3), scheduledEnd: plusDays(3), maintenanceWindow: 'Domingo 02:00', changeType: 'Normal' } });
+const cid = chg.json?.id;
+await api(`/api/changes/${cid}`, { method: 'PATCH', token: adm4, body: { technicalApproval: 'Aprovada', businessApproval: 'Aprovada', cabStatus: 'Aprovado CAB' } });
+check('mudanças: não agenda sem plano de testes', (await api(`/api/changes/${cid}`, { method: 'PATCH', token: adm4, body: { status: 'Agendada' } })).status === 409);
+check('mudanças: não fecha sem testes aprovados', (await api(`/api/changes/${cid}/close`, { method: 'POST', token: adm4, body: { implementationOutcome: 'Sucesso', postValidation: 'Serviço validado pelos utilizadores' } })).status === 409);
+check('mudanças: resultado exige plano e resultados', (await api(`/api/changes/${cid}/testing`, { method: 'PATCH', token: adm4, body: { testStatus: 'Aprovado em testes' } })).status === 400);
+const tst = await api(`/api/changes/${cid}/testing`, { method: 'PATCH', token: adm4, body: { testPlan: 'Testes de regressão em homologação', testResults: 'Todos os 42 casos passaram', testStatus: 'Aprovado em testes' } });
+check('mudanças: testes aprovados registados', tst.json?.testStatus === 'Aprovado em testes');
+check('mudanças: agenda depois dos testes', (await api(`/api/changes/${cid}`, { method: 'PATCH', token: adm4, body: { status: 'Agendada' } })).json?.status === 'Agendada');
+check('mudanças: revertida exige reversão executada', (await api(`/api/changes/${cid}/close`, { method: 'POST', token: adm4, body: { implementationOutcome: 'Revertida', postValidation: 'Erros após o upgrade', rollbackNotes: 'Snapshot restaurado' } })).status === 400);
+const cls2 = await api(`/api/changes/${cid}/close`, { method: 'POST', token: adm4, body: { implementationOutcome: 'Revertida', postValidation: 'Erros após o upgrade no módulo de sinistros', rollbackExecuted: true, rollbackNotes: 'Snapshot restaurado às 03:10, serviço normal' } });
+check('mudanças: fecho revertida → Falhada', cls2.status === 200 && cls2.json?.status === 'Falhada' && cls2.json?.rollbackExecuted === true, JSON.stringify(cls2.json));
+
+// Pedidos multi-tarefa com aprovação por centro de custo
+const cat = await api('/api/service-catalog', { token: adm4 });
+const hw = (cat.json?.rows || cat.json || []).find((s) => s.code === 'SRV-HW-07');
+const sr = await api('/api/service-requests', { method: 'POST', token: colabTok, body: { requestType: 'Novo portátil para analista', catalogItemId: hw?.id } });
+check('pedidos: tarefas do catálogo criadas e custo pendente', sr.status === 201 && sr.json?.costApprovalStatus === 'Pendente', JSON.stringify(sr.json));
+const ful = await api(`/api/service-requests/${sr.json.id}/fulfilment`, { token: adm4 });
+check('pedidos: três tarefas sequenciais', ful.json?.tasks?.length === 3 && ful.json.tasks.every((t) => t.dependsOnPrevious));
+check('pedidos: requerente não aprova o próprio custo', (await api(`/api/service-requests/${sr.json.id}/cost-approval`, { method: 'POST', token: colabTok, body: { decision: 'Aprovada' } })).status === 403);
+await api(`/api/service-requests/${sr.json.id}`, { method: 'PATCH', token: adm4, body: { approvalStatus: 'Aprovado' } });
+const [t1, t2, t3] = ful.json.tasks;
+check('pedidos: não executa com custo pendente', (await api(`/api/request-tasks/${t1.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em curso' } })).status === 409);
+check('pedidos: aprovação do custo pelo aprovador financeiro', (await api(`/api/service-requests/${sr.json.id}/cost-approval`, { method: 'POST', token: adm4, body: { decision: 'Aprovada', note: 'Dentro do orçamento' } })).json?.costApprovalStatus === 'Aprovada');
+check('pedidos: tarefa 2 bloqueada pela tarefa 1', (await api(`/api/request-tasks/${t2.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em curso' } })).status === 409);
+check('pedidos: não conclui o pedido com tarefas abertas', (await api(`/api/service-requests/${sr.json.id}`, { method: 'PATCH', token: adm4, body: { fulfillmentStatus: 'Concluído' } })).status === 409);
+await api(`/api/request-tasks/${t1.id}`, { method: 'PATCH', token: adm4, body: { status: 'Concluída' } });
+await api(`/api/request-tasks/${t2.id}`, { method: 'PATCH', token: adm4, body: { status: 'Concluída' } });
+const lastTask = await api(`/api/request-tasks/${t3.id}`, { method: 'PATCH', token: adm4, body: { status: 'Concluída' } });
+check('pedidos: última tarefa conclui o pedido e resolve o ticket', lastTask.json?.requestCompleted === true);
+const srAfter = await api(`/api/service-requests/${sr.json.id}/fulfilment`, { token: adm4 });
+check('pedidos: estado Concluído', srAfter.json?.request?.fulfillmentStatus === 'Concluído');
+
+// Licenças de software
+const lics = await api('/api/licenses', { token: adm4 });
+check('licenças: lista com conformidade e expiração', lics.status === 200 && lics.json?.length >= 3 && 'compliance' in lics.json[0]);
+const lic = await api('/api/licenses', { method: 'POST', token: adm4, body: { name: 'Licença e2e por dispositivo', licenseType: 'Por dispositivo', quantity: 1, unitCost: 1000, endDate: plusDays(20), renewalAlertDays: 30 } });
+check('licenças: criada com estado "A expirar"', lic.status === 201);
+check('licenças: por dispositivo exige activo', (await api(`/api/licenses/${lic.json.id}/assignments`, { method: 'POST', token: adm4, body: { userId: 1 } })).status === 400);
+check('licenças: associada a activo', (await api(`/api/licenses/${lic.json.id}/assignments`, { method: 'POST', token: adm4, body: { assetId: 1 } })).status === 201);
+check('licenças: sem direitos disponíveis bloqueia', (await api(`/api/licenses/${lic.json.id}/assignments`, { method: 'POST', token: adm4, body: { assetId: 2 } })).status === 409);
+const licD = await api(`/api/licenses/${lic.json.id}`, { token: adm4 });
+check('licenças: detalhe com utilização e estado', licD.json?.license?.used === 1 && licD.json?.license?.status === 'A expirar' && licD.json?.license?.compliance === 'No limite');
+check('licenças: activo mostra licenças instaladas', (await api('/api/assets/1/licenses', { token: adm4 })).json?.some((x) => x.licenseId === lic.json.id));
+
+// Finanças: orçamento, ordem de compra com segregação, investimento, custo por serviço
+const bud = await api(`/api/budgets?year=${yr}`, { token: adm4 });
+check('orçamento: rubricas do ano com execução', bud.status === 200 && bud.json?.rows?.length >= 4 && 'available' in bud.json.rows[0]);
+const capexB = bud.json.rows.find((b) => b.recordType === 'CAPEX' && b.category === 'Infra-estrutura');
+const po = await api('/api/purchase-orders', { method: 'POST', token: adm4, body: { title: 'Servidores e2e', budgetId: capexB.id, lines: [{ description: 'Servidor rack 2U', quantity: 2, unitPrice: 4500000, createAsset: true, assetCategory: 'Servidor' }], submit: true } });
+check('compras: ordem submetida com total calculado', po.status === 201 && Number(po.json?.totalAmount) === 9000000 && po.json?.status === 'Pendente aprovação');
+const big = await api('/api/purchase-orders', { method: 'POST', token: adm4, body: { title: 'Compra acima do orçamento e2e', budgetId: capexB.id, lines: [{ description: 'Datacenter', quantity: 1, unitPrice: 999999999 }], submit: true } });
+check('compras: aprovação bloqueada por orçamento insuficiente', (await api(`/api/purchase-orders/${big.json.id}/approve`, { method: 'POST', token: adm4 })).status === 409);
+check('compras: rejeição exige motivo', (await api(`/api/purchase-orders/${big.json.id}/reject`, { method: 'POST', token: adm4 })).status === 400);
+check('compras: aprovada', (await api(`/api/purchase-orders/${po.json.id}/approve`, { method: 'POST', token: adm4 })).json?.status === 'Aprovada');
+const bud2 = await api(`/api/budgets?year=${yr}`, { token: adm4 });
+check('orçamento: valor comprometido reflecte a ordem aprovada', bud2.json.rows.find((b) => b.id === capexB.id)?.committed === 9000000);
+check('compras: não recebe antes de encomendar', (await api(`/api/purchase-orders/${po.json.id}/receive`, { method: 'POST', token: adm4 })).status === 409);
+await api(`/api/purchase-orders/${po.json.id}/order`, { method: 'POST', token: adm4 });
+const rcv = await api(`/api/purchase-orders/${po.json.id}/receive`, { method: 'POST', token: adm4, body: { invoiceRef: 'FT 2026/123' } });
+check('compras: recepção regista custo e cria activos', rcv.json?.status === 'Recebida' && /^FIN-/.test(rcv.json?.financialRecordRef || '') && rcv.json?.assetsCreated?.length === 2, JSON.stringify(rcv.json));
+const bud3 = await api(`/api/budgets?year=${yr}`, { token: adm4 });
+const b3 = bud3.json.rows.find((b) => b.id === capexB.id);
+check('orçamento: custo real após recepção', b3?.actual >= 9000000 && b3?.committed === 0);
+const invS = await api('/api/investments', { method: 'POST', token: adm4, body: { title: 'Migração para cloud e2e', capex: 100000000, annualOpex: 10000000, annualBenefit: 60000000, years: 5, discountRate: 15 } });
+check('investimentos: VAL, TIR, ROI e payback calculados', invS.status === 201 && invS.json?.npv > 0 && invS.json?.paybackYears === 2 && invS.json?.irrPct > 15 && invS.json?.recommendation === 'Viável', JSON.stringify(invS.json));
+const ca = await api(`/api/financial/cost-analysis?year=${yr}`, { token: adm4 });
+check('custos: por serviço e por departamento', ca.status === 200 && Array.isArray(ca.json?.byService) && ca.json.byService.some((s) => s.licenses > 0) && Array.isArray(ca.json?.byDepartment));
+check('custos: colaborador sem acesso', (await api('/api/financial/cost-analysis', { token: colabTok })).status === 403);
+
+// GRC: controlos, testes, risco residual, obrigações
+const ctls = await api('/api/controls', { token: adm4 });
+check('GRC: biblioteca de controlos ligada a riscos', ctls.json?.length >= 4 && ctls.json.some((c) => c.riskIds.length));
+const ctl = await api('/api/controls', { method: 'POST', token: adm4, body: { name: 'Controlo e2e de backups', controlType: 'Correctivo', frequency: 'Mensal', ownerName: 'Equipa de Backups', riskIds: [ctls.json[0].riskIds[0]] } });
+check('GRC: controlo criado com próximo teste', ctl.status === 201 && Boolean(ctl.json?.nextTestDue));
+check('GRC: teste ineficaz exige plano de acção', (await api(`/api/controls/${ctl.json.id}/tests`, { method: 'POST', token: adm4, body: { testDate: tdy, result: 'Ineficaz' } })).status === 400);
+const ctS = await api(`/api/controls/${ctl.json.id}/tests`, { method: 'POST', token: adm4, body: { testDate: tdy, method: 'Reexecução', sampleSize: 25, exceptions: 0, result: 'Eficaz', evidenceRef: 'EV-BCK-001' } });
+check('GRC: teste registado', ctS.status === 201);
+const ctlD = await api(`/api/controls/${ctl.json.id}`, { token: adm4 });
+check('GRC: eficácia operacional e próximo teste actualizados', ctlD.json?.control?.operatingEffectiveness === 'Eficaz' && ctlD.json?.control?.nextTestDue > tdy);
+const resid = await api('/api/risks/residual', { token: adm4 });
+const rr = resid.json?.find((r) => r.controls.length);
+check('GRC: risco inerente vs residual sugerido', Boolean(rr) && rr.suggested.score <= rr.inherent.score);
+check('GRC: residual acima do inerente rejeitado', (await api(`/api/risks/${rr.id}/residual`, { method: 'PATCH', token: adm4, body: { residualLikelihood: 5, residualImpact: 5 } })).status === 400 || rr.inherent.score === 25);
+check('GRC: residual registado', (await api(`/api/risks/${rr.id}/residual`, { method: 'PATCH', token: adm4, body: { residualLikelihood: 1, residualImpact: 2, treatment: 'Mitigar' } })).status === 200);
+const obs = await api('/api/obligations', { token: adm4 });
+check('GRC: obrigações com prazo', obs.json?.length >= 3 && 'daysToDue' in obs.json[0]);
+const semi = obs.json.find((o) => o.frequency === 'Semestral');
+const done = await api(`/api/obligations/${semi.id}/complete`, { method: 'POST', token: adm4, body: { completedAt: tdy, evidenceRef: 'Relatório teste BCP' } });
+check('GRC: cumprimento com evidência reagenda o prazo', done.status === 200 && done.json?.nextDueDate > semi.nextDueDate && done.json?.lastCompletedAt === tdy);
+check('GRC: resumo de conformidade', (await api('/api/grc/summary', { token: adm4 })).json?.controls?.total >= 5);
+
+// Projectos: dependências, custos, riscos, saúde
+const prj = await api('/api/projects', { method: 'POST', token: adm4, body: { name: 'Projecto e2e de migração', objective: 'Migrar o core', startDate: tdy, endDate: plusDays(90), budget: '20000000' } });
+const pid = prj.json.id;
+const ta = await api(`/api/projects/${pid}/plan-tasks`, { method: 'POST', token: adm4, body: { title: 'Análise', startDate: tdy, dueDate: plusDays(10) } });
+check('projectos: dependência não pode começar antes da anterior terminar', (await api(`/api/projects/${pid}/plan-tasks`, { method: 'POST', token: adm4, body: { title: 'Construção', startDate: plusDays(5), dueDate: plusDays(40), dependsOnTaskId: ta.json.id } })).status === 400);
+const tb = await api(`/api/projects/${pid}/plan-tasks`, { method: 'POST', token: adm4, body: { title: 'Construção', startDate: plusDays(11), dueDate: plusDays(40), dependsOnTaskId: ta.json.id } });
+const mile = await api(`/api/projects/${pid}/plan-tasks`, { method: 'POST', token: adm4, body: { title: 'Go-live', startDate: plusDays(41), dueDate: plusDays(41), isMilestone: true, dependsOnTaskId: tb.json.id } });
+check('projectos: marco criado', mile.status === 201 && mile.json?.isMilestone === true);
+check('projectos: tarefa bloqueada pela dependência', (await api(`/api/project-tasks/${tb.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em Progresso' } })).status === 409);
+check('projectos: ciclo de dependências rejeitado', (await api(`/api/project-tasks/${ta.json.id}`, { method: 'PATCH', token: adm4, body: { dependsOnTaskId: mile.json.id } })).status === 400);
+check('projectos: rota antiga também respeita dependências', (await api(`/api/tasks/${tb.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em Progresso' } })).status === 409);
+const doneA = await api(`/api/project-tasks/${ta.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Concluído' } });
+check('projectos: progresso ponderado pela duração', doneA.json?.projectProgress > 0 && doneA.json?.projectProgress < 50, JSON.stringify(doneA.json));
+check('projectos: depois da dependência a tarefa avança', (await api(`/api/project-tasks/${tb.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em Progresso' } })).status === 200);
+check('projectos: não apaga tarefa com dependentes', (await api(`/api/project-tasks/${tb.json.id}`, { method: 'DELETE', token: adm4 })).status === 409);
+await api(`/api/projects/${pid}/costs`, { method: 'POST', token: adm4, body: { description: 'Consultoria', category: 'Serviços', plannedAmount: 8000000, actualAmount: 9000000, costDate: tdy } });
+await api(`/api/projects/${pid}/risks`, { method: 'POST', token: adm4, body: { title: 'Atraso do fornecedor', probability: 4, impact: 4, mitigation: 'Penalizações contratuais' } });
+const ws = await api(`/api/projects/${pid}/workspace`, { token: adm4 });
+check('projectos: painel com custos, riscos e saúde', ws.status === 200 && ws.json?.metrics?.actualCost === 9000000 && ws.json?.metrics?.openRisks === 1 && ['Verde', 'Amarelo', 'Vermelho'].includes(ws.json?.metrics?.health), JSON.stringify(ws.json?.metrics));
+check('projectos: não conclui com tarefas abertas', (await api(`/api/projects/${pid}`, { method: 'PATCH', token: adm4, body: { status: 'Concluído' } })).status === 409);
+
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

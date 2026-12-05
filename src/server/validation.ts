@@ -34,7 +34,7 @@ const NUM_FIELDS = new Set([
   'acquisitionValue', 'availabilityPct', 'cpuLoad', 'memoryLoad', 'latencyMs', 'performanceScore', 'contractValue',
   'actualAmount', 'budgetAmount', 'roiPercent', 'likelihood', 'budget', 'progressPct', 'firstResponseMinutes',
   'resolutionMinutes', 'escalationPercent', 'satisfactionScore', 'smtpPort', 'inboundPort', 'proposalValue', 'renewYears',
-  'hours', 'cost', 'capacity', 'score',
+  'hours', 'cost', 'capacity', 'score', 'estimatedCost',
 ]);
 const JSON_FIELDS = new Set(['fiveWhysJson', 'ishikawaJson', 'linkedIncidentIds', 'formDataJson', 'notificationPrefs', 'permissionsJson', 'value', 'timelineEntry', 'history', 'attachments', 'context']);
 const LONG_FIELDS = new Set(['autoReplyTemplate', 'description', 'content', 'body', 'bodyText', 'message', 'implementationPlan', 'rollbackPlan', 'impactAnalysis', 'postIncidentReport', 'recoveryPlan', 'commPlan', 'remediationPlan', 'executionNotes', 'controlDescription', 'mitigationPlan', 'summary', 'note', 'resolutionSummary', 'rootCause']);
@@ -205,7 +205,7 @@ const FIELDS: Record<string, string[]> = {
   'POST /projects/:id/tasks': ['assigneeName', 'dueDate', 'isMilestone', 'priority', 'startDate', 'status', 'title'],
   'PATCH /tasks/:id': ['progressPct', 'status'],
   'PATCH /tickets/:id': ['assigneeId', 'assigneeName', 'description', 'duplicateOfId', 'impact', 'priority', 'resolutionSummary', 'rootCause', 'satisfactionScore', 'slaPaused', 'status', 'supportGroup', 'title', 'urgency'],
-  'POST /service-requests': ['catalogItemId', 'formDataJson', 'priority', 'requestType', 'targetDepartmentId', 'targetUserId'],
+  'POST /service-requests': ['catalogItemId', 'estimatedCost', 'formDataJson', 'priority', 'requestType', 'targetDepartmentId', 'targetUserId'],
   'POST /service-requests/:id/forward': ['note', 'notifyByEmail', 'targetDepartmentId', 'targetUserId'],
   'PATCH /service-requests/:id': ['approvalStatus', 'fulfillmentStatus', 'workflowStage'],
   'POST /sla-policies': ['businessHoursOnly', 'calendarName', 'category', 'escalationPercent', 'firstResponseMinutes', 'name', 'priority', 'requestType', 'resolutionMinutes'],
@@ -222,6 +222,21 @@ export const SCHEMAS: Record<string, ZodTypeAny> = {
 /** Express middleware: validates and replaces req.body with the parsed (stripped) value. */
 export function validate(routeKey: string) {
   const schema = SCHEMAS[routeKey] ?? z.object({}).strip();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return res.status(400).json({
+        error: `Dados inválidos${issue?.path?.length ? ` em "${issue.path.join('.')}"` : ''}: ${issue?.message || 'formato incorrecto'}.`,
+      });
+    }
+    req.body = parsed.data;
+    next();
+  };
+}
+
+/** Validates the body against an inline schema (for routers that declare their own schemas). */
+export function validateBody(schema: ZodTypeAny) {
   return (req: Request, res: Response, next: NextFunction) => {
     const parsed = schema.safeParse(req.body ?? {});
     if (!parsed.success) {

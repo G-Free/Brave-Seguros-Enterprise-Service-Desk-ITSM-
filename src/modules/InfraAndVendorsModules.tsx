@@ -28,7 +28,8 @@ export const ItOperationsModule: React.FC<{
   user: AuthUser;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, onNotify, onOpenExport }) => {
+  sections?: { value: string; options: Array<{ value: string; label: string }>; onChange: (v: string) => void };
+}> = ({ user, onNotify, onOpenExport, sections}) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
@@ -93,6 +94,7 @@ export const ItOperationsModule: React.FC<{
 
   return (
     <ModuleFrame
+      sections={sections}
       title="IT Operations Management"
       description="Monitorização operacional de servidores, aplicações, redes, capacidade, desempenho e janelas de manutenção."
       alerts={

@@ -357,7 +357,7 @@ export function ticketScopeWhere(user: AuthenticatedUser) {
 }
 
 /** Allocates the next record number from a Postgres sequence (code_seq_<table>) — no count()+1 races. */
-export const CODE_SEQUENCE_TABLES = ['workflows', 'assets', 'configuration_items', 'incidents', 'problems', 'changes', 'it_operations', 'vendors', 'contracts', 'financial_records', 'risks', 'projects', 'service_requests', 'tickets', 'knowledge_articles', 'service_catalog', 'trainings', 'policy_documents'] as const;
+export const CODE_SEQUENCE_TABLES = ['workflows', 'assets', 'configuration_items', 'incidents', 'problems', 'changes', 'it_operations', 'vendors', 'contracts', 'financial_records', 'risks', 'projects', 'service_requests', 'tickets', 'knowledge_articles', 'service_catalog', 'trainings', 'policy_documents', 'software_licenses', 'budgets', 'purchase_orders', 'investment_cases', 'controls', 'compliance_obligations', 'monitoring_events'] as const;
 export async function nextSeq(table: (typeof CODE_SEQUENCE_TABLES)[number]): Promise<number> {
   const result = await db.execute(sql.raw(`SELECT nextval('code_seq_${table}')::int AS v`));
   return Number((result as unknown as { rows: Array<{ v: number }> }).rows[0].v);
