@@ -12,6 +12,7 @@ import { router as operationsRoutes } from './routes/operations.ts';
 import { router as reportsRoutes } from './routes/reports.ts';
 import { router as adminRoutes } from './routes/admin.ts';
 import { router as integrationsRoutes } from './routes/integrations.ts';
+import { router as attachmentsRoutes } from './routes/attachments.ts';
 
 /** Composition root: one router per ITSM module (see src/server/routes). */
 export const apiRouter = Router();
@@ -28,3 +29,4 @@ apiRouter.use(operationsRoutes);
 apiRouter.use(reportsRoutes);
 apiRouter.use(adminRoutes);
 apiRouter.use(integrationsRoutes);
+apiRouter.use(attachmentsRoutes);

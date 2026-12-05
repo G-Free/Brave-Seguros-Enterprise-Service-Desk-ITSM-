@@ -119,4 +119,31 @@ assert.equal(red.inboundSecret, '');
   assert.throws(() => decryptSecret(tampered));
 }
 
+// 11. Pre-filled forms (fichas) build for every record type
+{
+  const { buildFicha } = await import('../lib/fichas.ts');
+  const samples: Array<[import('../lib/fichas.ts').FichaKind, Record<string, unknown>]> = [
+    ['ticket', { id: 1, ticketNumber: 'TKT-2026-0001', title: 'Teste', description: 'x'.repeat(3000) }],
+    ['incident', { id: 1, incidentCode: 'INC-2026-001', title: 'Teste', isMajor: true }],
+    ['service_request', { id: 1, requestCode: 'REQ-2026-0001', formDataJson: { Perfil: 'Perito' } }],
+    ['change', { id: 1, rfcCode: 'RFC-2026-001', title: 'Teste', scheduledStart: '2026-12-06 02:00', scheduledEnd: '2026-12-06 04:00' }],
+  ];
+  for (const [kind, rec] of samples) {
+    const doc = await buildFicha(kind, rec, 'Teste');
+    const bytes = Buffer.from(doc.output('arraybuffer'));
+    assert.ok(bytes.subarray(0, 5).toString() === '%PDF-' && doc.getNumberOfPages() >= 1, `ficha ${kind}`);
+  }
+}
+
+// 12. Upload validation: signatures must match extensions
+{
+  const { validateFile, sanitizeFileName } = await import('./documents.ts');
+  assert.equal(validateFile('a.pdf', Buffer.from('%PDF-1.4 x')).ok, true);
+  assert.equal(validateFile('a.pdf', Buffer.from('<html>')).ok, false);
+  assert.equal(validateFile('a.exe', Buffer.from('MZ')).ok, false);
+  assert.equal(validateFile('a.eml', Buffer.from('From: a@b.ao\r\nSubject: x\r\n\r\nolá')).ok, true);
+  assert.equal(validateFile('a.png', Buffer.from([0x89, 0x50, 0x4e, 0x47])).ok, true);
+  assert.equal(sanitizeFileName('../../etc/passwd'), '_.._etc_passwd');
+}
+
 console.log('ALL_ITSM_BUSINESS_RULE_TESTS_PASSED');

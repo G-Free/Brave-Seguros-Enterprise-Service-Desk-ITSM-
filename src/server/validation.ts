@@ -20,7 +20,7 @@ const BOOL_FIELDS = new Set([
   'remember', 'isMajor', 'isInternal', 'approvalRequired', 'isMilestone', 'helpful', 'mfaEnabled', 'active',
   'businessHoursOnly', 'slaPaused', 'enabled', 'autoForwardNewRequests', 'includeAllDetails', 'rotateInboundSecret',
   'smtpEnabled', 'notifyOnCreate', 'notifyOnForward', 'notifyOnApprove', 'inboundEnabled', 'autoReplyEnabled',
-  'rotateInboundMailSecret', 'testSmtpConnection', 'notifyByEmail',
+  'rotateInboundMailSecret', 'testSmtpConnection', 'notifyByEmail', 'imapEnabled', 'inboundTls',
 ]);
 const NUM_FIELDS = new Set([
   'acquisitionValue', 'availabilityPct', 'cpuLoad', 'memoryLoad', 'latencyMs', 'performanceScore', 'contractValue',
@@ -28,7 +28,7 @@ const NUM_FIELDS = new Set([
   'resolutionMinutes', 'escalationPercent', 'satisfactionScore', 'smtpPort', 'inboundPort',
 ]);
 const JSON_FIELDS = new Set(['fiveWhysJson', 'ishikawaJson', 'linkedIncidentIds', 'formDataJson', 'notificationPrefs', 'permissionsJson', 'value', 'timelineEntry', 'history', 'attachments', 'context']);
-const LONG_FIELDS = new Set(['description', 'content', 'body', 'bodyText', 'message', 'implementationPlan', 'rollbackPlan', 'impactAnalysis', 'postIncidentReport', 'recoveryPlan', 'commPlan', 'remediationPlan', 'executionNotes', 'controlDescription', 'mitigationPlan', 'summary', 'note', 'resolutionSummary', 'rootCause']);
+const LONG_FIELDS = new Set(['autoReplyTemplate', 'description', 'content', 'body', 'bodyText', 'message', 'implementationPlan', 'rollbackPlan', 'impactAnalysis', 'postIncidentReport', 'recoveryPlan', 'commPlan', 'remediationPlan', 'executionNotes', 'controlDescription', 'mitigationPlan', 'summary', 'note', 'resolutionSummary', 'rootCause']);
 
 function fieldSchema(name: string): ZodTypeAny {
   if (BOOL_FIELDS.has(name)) return boolLike;
@@ -88,10 +88,25 @@ const STRICT: Record<string, ZodTypeAny> = {
   'POST /integrations-hub/send-email': z.object({ to: email, subject: z.string().max(300).optional(), body: z.string().max(50_000).optional(), testSmtpConnection: z.boolean().optional() }).strip(),
   'POST /integrations-hub/outbound-dispatch': z.object({ serviceRequestId: idLike.optional(), customUrl: z.string().url().max(2048).optional().or(z.literal('')) }).strip(),
   'POST /integrations/inbound-request': z.record(z.unknown()).refine((o) => Object.keys(o).length <= 100, 'Payload demasiado grande.'),
-  'POST /integrations/inbound-email': z.object({
-    fromEmail: email, fromName: z.string().max(200).optional(), subject: z.string().trim().min(1).max(500),
-    bodyText: z.string().max(100_000).optional(), attachments: z.array(z.string().max(300)).max(50).optional(),
-  }).strip(),
+  'POST /integrations/inbound-email': z
+    .object({
+      rawMime: z.string().max(6_000_000).optional(),
+      fromEmail: email.optional(),
+      fromName: z.string().max(200).optional(),
+      to: z.string().max(500).optional(),
+      subject: z.string().trim().min(1).max(500).optional(),
+      bodyText: z.string().max(200_000).optional(),
+      bodyHtml: z.string().max(400_000).optional(),
+      messageId: z.string().max(300).optional(),
+      inReplyTo: z.string().max(300).optional(),
+      headers: z.record(z.string().max(2000)).optional(),
+      attachments: z
+        .array(z.union([z.string().max(300), z.object({ fileName: z.string().max(200), contentType: z.string().max(120).optional(), contentBase64: z.string().max(6_000_000) })]))
+        .max(20)
+        .optional(),
+    })
+    .strip()
+    .refine((o) => Boolean(o.rawMime) || (Boolean(o.fromEmail) && Boolean(o.subject)), 'Envie rawMime ou fromEmail + subject.'),
   'POST /chat': z.object({
     message: z.string().trim().min(1).max(4000),
     history: z.array(z.object({ role: z.enum(['user', 'model']), text: z.string().max(4000) })).max(20).optional(),
@@ -109,7 +124,7 @@ const FIELDS: Record<string, string[]> = {
   'POST /cmdb/relationships': ['impactWeight', 'notes', 'relationshipType', 'sourceCiId', 'targetCiId'],
   'PATCH /cmdb/items/:id': ['criticality', 'environment', 'operationalStatus', 'version'],
   'PATCH /integrations-hub/external-sd': ['authHeaderName', 'authMode', 'autoForwardNewRequests', 'defaultDepartmentId', 'enabled', 'includeAllDetails', 'outboundApiKey', 'outboundMethod', 'outboundUrl', 'partnerName', 'rotateInboundSecret'],
-  'PATCH /integrations-hub/email': ['allowedSenderDomains', 'autoReplyEnabled', 'defaultDepartmentId', 'defaultRequestType', 'inboundEnabled', 'inboundHost', 'inboundMailbox', 'inboundPort', 'inboundProtocol', 'notifyOnApprove', 'notifyOnCreate', 'notifyOnForward', 'rotateInboundMailSecret', 'senderEmail', 'senderName', 'smtpEnabled', 'smtpEncryption', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpUser'],
+  'PATCH /integrations-hub/email': ['allowedSenderDomains', 'autoReplyEnabled', 'defaultDepartmentId', 'defaultRequestType', 'inboundEnabled', 'inboundHost', 'inboundMailbox', 'inboundPort', 'inboundProtocol', 'notifyOnApprove', 'notifyOnCreate', 'notifyOnForward', 'rotateInboundMailSecret', 'senderEmail', 'senderName', 'smtpEnabled', 'smtpEncryption', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpUser', 'emailTicketType', 'emailDefaultImpact', 'emailDefaultUrgency', 'imapEnabled', 'inboundUser', 'inboundPassword', 'inboundTls', 'autoReplySubject', 'autoReplyTemplate'],
   'POST /incidents': ['commPlan', 'commanderName', 'description', 'impactAnalysis', 'isMajor', 'recoveryPlan', 'serviceId', 'severity', 'teamsInvolved', 'ticketId', 'title'],
   'PATCH /incidents/:id': ['commPlan', 'isMajor', 'knownError', 'postIncidentReport', 'recoveryPlan', 'severity', 'status', 'timelineEntry'],
   'POST /problems': ['category', 'description', 'fiveWhysJson', 'ishikawaJson', 'knownErrorCode', 'linkedIncidentIds', 'ownerName', 'priority', 'remediationPlan', 'rootCause', 'serviceId', 'status', 'title', 'workaround'],

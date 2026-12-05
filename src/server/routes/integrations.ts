@@ -1,4 +1,9 @@
 import { Router } from 'express';
+import { parseRawEmail, processInboundEmail } from '../emailIntake.ts';
+import type { InboundEmail } from '../emailIntake.ts';
+import { pollMailbox } from '../emailPoller.ts';
+import { readCookie } from '../authMiddleware.ts';
+import { emailMessages } from '../../db/schema.ts';
 import { APP_NAME } from '../../lib/brand.ts';
 import { validate } from '../validation.ts';
 import {
@@ -31,6 +36,8 @@ import {
   sealSecretFields,
   sendMailViaGateway,
   nextSeq,
+  timingSafeSecretEqual,
+  resolveBearerToken,
 } from './shared.ts';
 import type { AuthRequest } from './shared.ts';
 
@@ -49,7 +56,7 @@ router.get('/integrations-hub/overview', requireAuth, requirePermission('integra
       db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(100),
     ]);
 
-    const commOps = new Set([
+    const commOps = new Set(['EMAIL_TICKET_CREATED', 'EMAIL_TICKET_REPLY', 
       'EXTERNAL_SD_INBOUND',
       'EXTERNAL_SD_OUTBOUND',
       'EMAIL_INBOUND',
@@ -96,6 +103,15 @@ router.get('/integrations-hub/overview', requireAuth, requirePermission('integra
         defaultDepartmentId: emailCfg.defaultDepartmentId,
         defaultRequestType: emailCfg.defaultRequestType,
         autoReplyEnabled: emailCfg.autoReplyEnabled,
+        emailTicketType: emailCfg.emailTicketType,
+        emailDefaultImpact: emailCfg.emailDefaultImpact,
+        emailDefaultUrgency: emailCfg.emailDefaultUrgency,
+        imapEnabled: emailCfg.imapEnabled,
+        inboundUser: emailCfg.inboundUser,
+        hasInboundPassword: Boolean(emailCfg.inboundPassword),
+        inboundTls: emailCfg.inboundTls,
+        autoReplySubject: emailCfg.autoReplySubject,
+        autoReplyTemplate: emailCfg.autoReplyTemplate,
       },
       integrations: integRows,
       logs: allLogs.filter((l) => commOps.has(l.operation)),
@@ -238,6 +254,15 @@ router.patch('/integrations-hub/email', validate('PATCH /integrations-hub/email'
       defaultDepartmentId: body.defaultDepartmentId ?? current.defaultDepartmentId,
       defaultRequestType: body.defaultRequestType ?? current.defaultRequestType,
       autoReplyEnabled: typeof body.autoReplyEnabled === 'boolean' ? body.autoReplyEnabled : current.autoReplyEnabled,
+      emailTicketType: ['Incidente', 'Pedido de Serviço'].includes(String(body.emailTicketType)) ? String(body.emailTicketType) : current.emailTicketType,
+      emailDefaultImpact: ['Baixo', 'Médio', 'Alto'].includes(String(body.emailDefaultImpact)) ? String(body.emailDefaultImpact) : current.emailDefaultImpact,
+      emailDefaultUrgency: ['Baixa', 'Média', 'Alta'].includes(String(body.emailDefaultUrgency)) ? String(body.emailDefaultUrgency) : current.emailDefaultUrgency,
+      imapEnabled: typeof body.imapEnabled === 'boolean' ? body.imapEnabled : current.imapEnabled,
+      inboundUser: body.inboundUser ?? current.inboundUser,
+      inboundPassword: body.inboundPassword && String(body.inboundPassword).trim() ? String(body.inboundPassword).trim() : current.inboundPassword,
+      inboundTls: typeof body.inboundTls === 'boolean' ? body.inboundTls : current.inboundTls,
+      autoReplySubject: body.autoReplySubject ? String(body.autoReplySubject).slice(0, 300) : current.autoReplySubject,
+      autoReplyTemplate: body.autoReplyTemplate ? String(body.autoReplyTemplate).slice(0, 5000) : current.autoReplyTemplate,
     };
 
     await db
@@ -582,101 +607,91 @@ router.post('/integrations/inbound-request', validate('POST /integrations/inboun
 });
 
 // Inbound Email-to-Request Gateway Webhook
+// ---------------------------------------------------------------------------
+// Email-to-ticket: provider webhook (Postmark/Mailgun/SendGrid/Cloudflare/M365 flow…)
+// Accepts either { rawMime: base64 } (preferred: full fidelity) or structured fields.
+// Auth: X-MailGateway-Key (inbound mail secret) or an admin session.
+// ---------------------------------------------------------------------------
 router.post('/integrations/inbound-email', validate('POST /integrations/inbound-email'), async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const cfg = await getSettingValue('email_gateway_config', DEFAULT_EMAIL_CONFIG);
     const providedKey = req.headers['x-mailgateway-key'] as string | undefined;
     const authCheck = await verifyInboundCallerOrSecret(req, providedKey, cfg.inboundMailSecret);
-
     if (!authCheck.authorized) {
       return res.status(401).json({ error: 'Chave X-MailGateway-Key ou token corporativo inválido.' });
     }
-
-    const { fromEmail, fromName, subject, bodyText, attachments } = req.body as {
+    if (!cfg.inboundEnabled && !authCheck.actorId) {
+      return res.status(503).json({ error: 'Recepção de email desactivada no Módulo 19.' });
+    }
+    const b = req.body as {
+      rawMime?: string;
       fromEmail?: string;
       fromName?: string;
+      to?: string;
       subject?: string;
       bodyText?: string;
-      attachments?: string[];
+      bodyHtml?: string;
+      messageId?: string;
+      inReplyTo?: string;
+      headers?: Record<string, string>;
+      attachments?: Array<string | { fileName: string; contentType?: string; contentBase64: string }>;
     };
-
-    const sender = String(fromEmail || '').trim().toLowerCase();
-    if (!sender || !sender.includes('@') || !subject?.trim()) {
-      return res.status(400).json({ error: 'Email do remetente e assunto são obrigatórios.' });
+    let email: InboundEmail;
+    if (b.rawMime) {
+      const raw = Buffer.from(b.rawMime, 'base64');
+      if (!raw.length) return res.status(400).json({ error: 'rawMime inválido.' });
+      email = await parseRawEmail(raw, 'webhook');
+    } else {
+      if (!b.fromEmail || !b.subject) return res.status(400).json({ error: 'Email do remetente e assunto são obrigatórios.' });
+      email = {
+        from: String(b.fromEmail).trim().toLowerCase(),
+        fromName: b.fromName,
+        to: b.to,
+        subject: b.subject,
+        text: b.bodyText,
+        html: b.bodyHtml,
+        messageId: b.messageId,
+        inReplyTo: b.inReplyTo,
+        headers: Object.fromEntries(Object.entries(b.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)])),
+        attachments: (b.attachments || [])
+          .filter((a): a is { fileName: string; contentType?: string; contentBase64: string } => typeof a === 'object' && Boolean(a?.contentBase64))
+          .map((a) => ({ fileName: a.fileName, contentType: a.contentType, content: Buffer.from(a.contentBase64, 'base64') })),
+        channel: 'webhook',
+      };
     }
-
-    if (cfg.allowedSenderDomains && cfg.allowedSenderDomains.trim()) {
-      const allowed = cfg.allowedSenderDomains
-        .split(',')
-        .map((d) => d.trim().toLowerCase())
-        .filter(Boolean);
-      const senderDomain = sender.split('@')[1] || '';
-      if (allowed.length > 0 && !allowed.includes('*') && !allowed.includes(senderDomain)) {
-        return res.status(403).json({
-          error: `Domínio "${senderDomain}" não consta na lista de domínios autorizados (${cfg.allowedSenderDomains}).`,
-        });
-      }
-    }
-
-    const [matchedUser] = await db.select().from(users).where(eq(users.email, sender));
-    const allDepts = await db.select().from(departments);
-    const targetDept =
-      (matchedUser?.departmentId ? allDepts.find((d) => d.id === matchedUser.departmentId) : undefined) ||
-      allDepts.find((d) => String(d.id) === String(cfg.defaultDepartmentId)) ||
-      allDepts[0];
-
-    const total = (await nextSeq('service_requests')) - 1; // concurrency-safe numbering
-    const requestCode = nextYearCode('REQ', total + 103);
-
-    const formData: Record<string, string> = {
-      'Origem do Pedido': 'Submissão por Email',
-      'Caixa Receptora': cfg.inboundMailbox || 'suporte@braveseguros.co.ao',
-      'Remetente Email': sender,
-      'Nome Remetente': fromName?.trim() || matchedUser?.fullName || sender.split('@')[0],
-      'Assunto do Email': subject.trim(),
-      'Descrição / Mensagem': (bodyText || '').trim() || '(Sem conteúdo textual)',
-      ...(attachments && attachments.length ? { Anexos: attachments.join(', ') } : {}),
-    };
-
-    const [created] = await db
-      .insert(serviceRequests)
-      .values({
-        requestCode,
-        requesterId: matchedUser?.id ?? null,
-        requesterName: formData['Nome Remetente'],
-        departmentId: targetDept?.id ?? null,
-        requestType: `${cfg.defaultRequestType || 'Pedido por Email'}: ${subject.trim()}`,
-        formDataJson: formData,
-        approvalStatus: 'Pendente',
-        fulfillmentStatus: 'Em Fila',
-        workflowStage: 'Recebido por Email · Triagem',
-      })
-      .returning();
-
-    await db.insert(notifications).values({
-      channel: 'Email Entrada',
-      eventType: 'Pedido Submetido por Email',
-      title: `Pedido ${created.requestCode} recebido via email`,
-      message: `${sender} enviou "${subject.trim()}" para ${cfg.inboundMailbox}.`,
-      linkModule: 'service-requests',
-      linkEntityId: created.requestCode,
-      isRead: false,
-    });
-
-    await recordAuditLog({
-      actorId: matchedUser?.id ?? authCheck.actorId,
-      actorEmail: sender,
-      actorRole: matchedUser ? 'Colaborador (Email)' : authCheck.actorRole,
-      operation: 'EMAIL_INBOUND',
-      entityType: 'ServiceRequest',
-      entityId: created.requestCode,
-      newValue: { from: sender, to: cfg.inboundMailbox, subject: subject.trim() },
-    });
-
-    res.status(201).json({ ok: true, requestCode: created.requestCode, request: created });
+    const result = await processInboundEmail(email);
+    const status = result.action === 'created' ? 201 : result.action === 'rejected' ? 422 : 200;
+    res.status(status).json({ ok: result.action !== 'rejected', ...result });
   } catch (err) {
     console.error('Inbound email error:', err);
-    res.status(500).json({ error: 'Erro ao converter email recebido em pedido de serviço.' });
+    res.status(500).json({ error: 'Erro ao processar email recebido.' });
   }
+});
+
+// IMAP polling: called every few minutes by the database scheduler (pg_cron → X-Poll-Key)
+// or on demand by an administrator ("Verificar caixa agora").
+router.post('/integrations/email/poll', async (req: AuthRequest, res) => {
+  const key = String(req.headers['x-poll-key'] || '');
+  let authorized = false;
+  if (key) {
+    const stored = await getSettingValue('email_poll_key', { sha256: '' });
+    const hash = crypto.createHash('sha256').update(key).digest('hex');
+    authorized = Boolean(stored.sha256) && timingSafeSecretEqual(hash, String(stored.sha256));
+  } else {
+    const authHeader = req.headers.authorization;
+    const cookieToken = readCookie(req.headers.cookie, 'bs_session');
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : cookieToken;
+    const u = token ? await resolveBearerToken(token).catch(() => null) : null;
+    authorized = Boolean(u && u.status === 'Activo' && (u.roleCode === 'super_admin' || hasPermission(u.permissions, 'integrations-comm', 'edit')));
+    if (authorized && !authHeader && req.headers['x-requested-with'] !== 'XMLHttpRequest') authorized = false; // CSRF
+  }
+  if (!authorized) return res.status(401).json({ error: 'Não autorizado.' });
+  const result = await pollMailbox();
+  res.status(result.ok ? 200 : 502).json(result);
+});
+
+router.get('/integrations/email/log', requireAuth, requirePermission('integrations-comm', 'view'), async (_req, res) => {
+  const rows = await db.select().from(emailMessages).orderBy(desc(emailMessages.createdAt)).limit(50);
+  res.json(rows);
 });

@@ -231,7 +231,7 @@ export function decryptSecret(value: string): string {
   return Buffer.concat([decipher.update(Buffer.from(ctB, 'base64url')), decipher.final()]).toString('utf8');
 }
 
-export const SECRET_SETTING_FIELDS = ['outboundApiKey', 'inboundSecret', 'smtpPassword', 'inboundMailSecret'];
+export const SECRET_SETTING_FIELDS = ['outboundApiKey', 'inboundSecret', 'smtpPassword', 'inboundMailSecret', 'inboundPassword'];
 
 export function sealSecretFields<T extends Record<string, unknown>>(obj: T): T {
   const out: Record<string, unknown> = { ...obj };

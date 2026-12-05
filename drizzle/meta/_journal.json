@@ -36,6 +36,13 @@
       "when": 1796421308220,
       "tag": "0004_must_change_password",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796487849121,
+      "tag": "0005_attachments_email",
+      "breakpoints": true
     }
   ]
 }
