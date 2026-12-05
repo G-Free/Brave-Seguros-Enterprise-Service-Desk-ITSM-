@@ -15,13 +15,14 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { BookOpen, Bot } from 'lucide-react';
 import { apiFetch } from './lib/api';
 import type { DocumentExportPayload } from './lib/exportDocs';
-import { AuthUser, LookupsData, ModuleId, ToastMessage } from './types/itsm';
+import { AuthUser, LookupsData, MODULES_CATALOG, ModuleId, ToastMessage } from './types/itsm';
 import { BraveLogo, ToastContainer } from './components/BrandUI';
 import { APP_BRAND, APP_NAME, APP_TAGLINE } from './lib/brand';
 import { AuthScreen } from './components/AuthScreen';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { GlobalShell } from './components/GlobalShell';
 import { HubCentral } from './components/HubCentral';
+import { BrandLoader, ModuleOpening } from './components/BrandLoader';
 import { canViewModule, navTarget } from './lib/permissions';
 import { PoliciesHubCard, PolicyReader, usePublishedPolicies } from './components/PolicyReader';
 // Code-splitting: each ITSM module (and the PDF/Excel exporter) loads on demand.
@@ -183,13 +184,8 @@ export default function App() {
 
   if (initializing) {
     return (
-      <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6">
-        <BraveLogo size={56} inverted />
-        <p className="mt-4 text-lg font-extrabold tracking-[0.18em]">{APP_BRAND}</p>
-        <p className="text-sm font-medium text-slate-300">{APP_TAGLINE}</p>
-        <p className="mt-1 text-xs text-amber-400">
-          A validar credenciais e serviços corporativos...
-        </p>
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6">
+        <BrandLoader tone="dark" size={128} label={APP_BRAND} sublabel="A iniciar sessão" />
       </div>
     );
   }
@@ -453,6 +449,8 @@ export default function App() {
     }
   };
 
+  const moduleLabel = `A abrir ${MODULES_CATALOG.find((m) => m.id === activeModule)?.title || 'módulo'}`;
+
   return (
     <>
       <GlobalShell
@@ -467,12 +465,18 @@ export default function App() {
       >
         <Suspense
           fallback={
-            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-500">
-              A carregar módulo…
+            <div className="min-h-[60vh] flex items-center justify-center">
+              <BrandLoader label={moduleLabel} sublabel="A preparar a área de trabalho" />
             </div>
           }
         >
-          {renderActiveWorkspace()}
+          {activeModule === 'hub' ? (
+            renderActiveWorkspace()
+          ) : (
+            <ModuleOpening moduleKey={activeModule} label={moduleLabel}>
+              {renderActiveWorkspace()}
+            </ModuleOpening>
+          )}
         </Suspense>
       </GlobalShell>
 
