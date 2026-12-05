@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -482,9 +490,9 @@ export const GlobalShell: React.FC<{
 
       {/* Personal Settings & MFA Modal */}
       {settingsOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSettingsOpen(false)}>
+          <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-xl w-full h-dvh max-h-dvh overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 z-10 px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <h3 className="text-sm font-bold">Configurações Pessoais & Segurança</h3>
               <button
                 type="button"

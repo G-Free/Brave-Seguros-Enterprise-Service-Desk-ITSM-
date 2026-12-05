@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Copy,
@@ -646,8 +654,13 @@ const UserDrawer: React.FC<{
         </div>
 
         {confirm && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4">
-            <div className="bg-white rounded-2xl p-5 max-w-sm w-full space-y-4">
+          <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40">
+            <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-xl w-full h-dvh max-h-dvh overflow-y-auto overscroll-contain">
+              <div className="sticky top-0 z-10 bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3">
+          <h3 className="text-sm font-bold">Confirmar acção</h3>
+          <button type="button" onClick={() => setConfirm(null)} className="p-1.5 rounded-lg hover:bg-white/10" aria-label="Fechar"><X className="w-5 h-5" /></button>
+        </div>
+              <div className="p-5 space-y-4">
               <p className="text-sm text-slate-800">{confirm.label}</p>
               <div className="flex justify-end gap-2">
                 <button type="button" className={btnCls} onClick={() => setConfirm(null)}>Cancelar</button>
@@ -664,6 +677,7 @@ const UserDrawer: React.FC<{
                   Confirmar
                 </button>
               </div>
+              </div>
             </div>
           </div>
         )}
@@ -676,9 +690,13 @@ const UserDrawer: React.FC<{
 const SecretModal: React.FC<{ title: string; email: string; password: string; onClose: () => void }> = ({ title, email, password, onClose }) => {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4">
-        <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+    <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40">
+      <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-xl w-full h-dvh max-h-dvh overflow-y-auto overscroll-contain">
+        <div className="sticky top-0 z-10 bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3">
+          <h3 className="text-sm font-bold">{title}</h3>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10" aria-label="Fechar"><X className="w-5 h-5" /></button>
+        </div>
+        <div className="p-6 space-y-4">
         <p className="text-xs text-slate-600">
           Palavra-passe temporária de <span className="font-mono">{email}</span>. É mostrada <strong>apenas agora</strong>: entregue-a ao utilizador por um canal seguro. No primeiro acesso será obrigado a definir uma palavra-passe pessoal.
         </p>
@@ -703,6 +721,7 @@ const SecretModal: React.FC<{ title: string; email: string; password: string; on
         {copied && <p className="text-[11px] text-emerald-700">Copiada para a área de transferência.</p>}
         <div className="flex justify-end">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Já registei, fechar</button>
+        </div>
         </div>
       </div>
     </div>
@@ -907,9 +926,13 @@ const NewRoleModal: React.FC<{
     }
   };
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4">
-      <form onSubmit={submit} className="bg-white rounded-2xl p-6 max-w-md w-full space-y-3">
-        <h3 className="text-sm font-bold text-slate-900">Novo perfil RBAC</h3>
+    <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={onClose}>
+      <form onSubmit={submit} role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-xl w-full h-dvh max-h-dvh overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3">
+          <h3 className="text-sm font-bold">Novo perfil RBAC</h3>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10" aria-label="Fechar"><X className="w-5 h-5" /></button>
+        </div>
+        <div className="p-6 space-y-3">
         <input required minLength={2} placeholder="Nome do perfil *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} />
         <input placeholder="Descrição" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputCls} />
         <label className="text-[11px] text-slate-600 block">Âmbito dos dados
@@ -926,6 +949,7 @@ const NewRoleModal: React.FC<{
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className={btnCls}>Cancelar</button>
           <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold disabled:opacity-50">Criar perfil</button>
+        </div>
         </div>
       </form>
     </div>

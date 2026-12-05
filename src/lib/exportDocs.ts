@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 import { APP_NAME, ORGANIZATION_NAME } from './brand';
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';

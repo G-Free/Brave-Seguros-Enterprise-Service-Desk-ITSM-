@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
@@ -851,8 +859,8 @@ export const ServiceDeskModule: React.FC<{
 
       {/* 360° Ticket Dossier Modal */}
       {(selectedDossier || dossierLoading) && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSelectedDossier(null)}>
+          <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-5xl w-full h-dvh max-h-dvh flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
             {dossierLoading || !selectedDossier ? (
               <div className="p-10 text-center text-sm text-slate-600">
                 A carregar Dossiê 360º...

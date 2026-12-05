@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
@@ -9,6 +17,19 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // Copyright notice kept at the top of every generated JavaScript file.
+      {
+        name: 'copyright-banner',
+        apply: 'build',
+        generateBundle(_options: unknown, bundle: Record<string, {type: string; code?: string}>): void {
+          const banner = '/*! BRAVE Enterprise Service Desk (ITSM) | Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados. */\n';
+          for (const file of Object.values(bundle)) {
+            if (file.type === 'chunk' && typeof file.code === 'string' && !file.code.startsWith('/*! BRAVE')) {
+              file.code = banner + file.code;
+            }
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

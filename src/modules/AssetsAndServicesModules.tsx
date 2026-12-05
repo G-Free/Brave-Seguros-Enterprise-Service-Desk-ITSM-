@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { BookOpen, Network, QrCode, ThumbsUp, X } from 'lucide-react';
@@ -247,9 +255,9 @@ export const AssetManagementModule: React.FC<{
 
       {/* Asset 360° & QR Code Modal */}
       {selected && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSelected(null)}>
+          <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-2xl w-full h-dvh max-h-dvh overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 z-10 px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
                 <p className="text-xs font-mono text-amber-400">{selected.assetTag}</p>
                 <h3 className="text-base font-bold">{selected.name}</h3>
@@ -923,9 +931,9 @@ export const KnowledgeBaseModule: React.FC<{
       )}
 
       {selected && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSelected(null)}>
+          <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-2xl w-full h-dvh max-h-dvh overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 z-10 px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <BookOpen className="w-4 h-4 text-amber-400" />
                 <div>
@@ -1145,9 +1153,9 @@ export const ServiceCatalogModule: React.FC<{
       )}
 
       {selectedSrv && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full overflow-hidden">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSelectedSrv(null)}>
+          <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-xl w-full h-dvh max-h-dvh overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 z-10 px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
                 <p className="text-xs font-mono text-amber-400">{selectedSrv.code} · {selectedSrv.category}</p>
                 <h3 className="text-base font-bold">{selectedSrv.name}</h3>

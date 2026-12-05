@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 import React, { useEffect, useState } from 'react';
 import {
   Area,
@@ -268,16 +276,16 @@ export const RiskRegisterModule: React.FC<{
 
       {/* Risk Detail & Mitigation Edit Modal */}
       {selectedRisk && (
-        <div className="fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSaveRisk} className="bg-white rounded-2xl border border-slate-200 max-w-xl w-full p-6 space-y-4">
-            <div className="flex items-start justify-between gap-3">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSelectedRisk(null)}>
+          <form onSubmit={handleSaveRisk} role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-xl w-full h-dvh max-h-dvh overflow-y-auto overscroll-contain p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 py-4 bg-slate-900 text-white flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-mono font-bold text-amber-700">{selectedRisk.riskCode}</p>
-                <h3 className="text-base font-extrabold text-slate-900">{selectedRisk.title}</h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">{selectedRisk.framework} · Responsável: {selectedRisk.ownerName}</p>
+                <p className="text-xs font-mono font-bold text-amber-400">{selectedRisk.riskCode}</p>
+                <h3 className="text-base font-bold">{selectedRisk.title}</h3>
+                <p className="text-[11px] text-slate-300 mt-0.5">{selectedRisk.framework} · Responsável: {selectedRisk.ownerName}</p>
               </div>
-              <button type="button" onClick={() => setSelectedRisk(null)} className="p-1.5 rounded-lg hover:bg-slate-100">
-                <X className="w-4 h-4" />
+              <button type="button" onClick={() => setSelectedRisk(null)} className="p-1.5 rounded-lg hover:bg-white/10" aria-label="Fechar">
+                <X className="w-5 h-5" />
               </button>
             </div>
 
