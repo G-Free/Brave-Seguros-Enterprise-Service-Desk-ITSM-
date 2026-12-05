@@ -1,6 +1,7 @@
 import { relations } from 'drizzle-orm';
 import {
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -9,6 +10,7 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 // 1. Organizational Units & Departments
@@ -630,3 +632,52 @@ export const rateLimits = pgTable('rate_limits', {
   count: integer('count').notNull().default(0),
   resetAt: timestamp('reset_at', { withTimezone: true }).notNull(),
 });
+
+// Binary column (attachments are stored in Postgres; max 4 MB each — Vercel request limit)
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return 'bytea';
+  },
+});
+
+// Documents attached to records: signed forms (fichas), email proofs (.eml/.msg), evidence
+export const attachments = pgTable(
+  'attachments',
+  {
+    id: serial('id').primaryKey(),
+    entityType: text('entity_type').notNull(), // ticket | incident | service_request | change
+    entityId: integer('entity_id').notNull(),
+    category: text('category').notNull().default('Evidência'),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    sha256: text('sha256').notNull(),
+    description: text('description').default(''),
+    source: text('source').notNull().default('Upload'), // Upload | Email
+    content: bytea('content').notNull(),
+    uploadedById: integer('uploaded_by_id').references(() => users.id),
+    uploadedByName: text('uploaded_by_name').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('attachments_entity_idx').on(t.entityType, t.entityId)]
+);
+
+// Inbound/outbound email log: de-duplication (Message-ID), threading and auto-reply loop protection
+export const emailMessages = pgTable(
+  'email_messages',
+  {
+    id: serial('id').primaryKey(),
+    direction: text('direction').notNull(), // inbound | outbound
+    messageId: text('message_id').notNull(),
+    fromEmail: text('from_email').notNull(),
+    toEmail: text('to_email').default(''),
+    subject: text('subject').notNull(),
+    channel: text('channel').notNull().default('webhook'), // webhook | imap | smtp
+    action: text('action').notNull(), // created | commented | duplicate | rejected | auto_reply
+    ticketId: integer('ticket_id').references(() => tickets.id),
+    autoReplied: boolean('auto_replied').notNull().default(false),
+    detail: text('detail').default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('email_messages_dir_msgid_uq').on(t.direction, t.messageId), index('email_messages_from_idx').on(t.fromEmail, t.createdAt)]
+);

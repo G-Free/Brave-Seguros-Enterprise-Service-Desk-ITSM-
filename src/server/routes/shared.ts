@@ -218,6 +218,19 @@ export const DEFAULT_EMAIL_CONFIG = {
   defaultDepartmentId: '',
   defaultRequestType: 'Submissão por Email / Suporte Geral',
   autoReplyEnabled: true,
+  // Email-to-ticket
+  emailTicketType: 'Incidente',
+  emailDefaultImpact: 'Médio',
+  emailDefaultUrgency: 'Média',
+  imapEnabled: false,
+  inboundUser: '',
+  inboundPassword: '',
+  inboundTls: true,
+  autoReplySubject: '[{ticket}] Recebemos o seu pedido: {assunto}',
+  autoReplyTemplate:
+    'Olá {nome},\n\nO seu email foi registado no BRAVE Enterprise Service Desk com o número {ticket} (prioridade {prioridade}).\n' +
+    'Prazo de resolução previsto: {prazo}.\n\nPara acrescentar informação, responda a este email mantendo {ticket} no assunto.\n\n' +
+    'Esta é uma resposta automática — não é necessário responder.\n\nBRAVE Enterprise Service Desk (ITSM)',
 };
 
 export async function getSettingValue<T extends Record<string, unknown>>(key: string, fallback: T): Promise<T> {
@@ -251,10 +264,19 @@ export async function verifyInboundCallerOrSecret(
  * Sends an e-mail through the configured SMTP gateway (Module 19).
  * Returns a delivery report; never throws. Destination host is SSRF-checked.
  */
-export async function sendMailViaGateway(msg: { to: string; subject: string; text: string }): Promise<{ delivered: boolean; detail: string; messageId?: string }> {
+export async function sendMailViaGateway(msg: {
+  to: string;
+  subject: string;
+  text: string;
+  inReplyTo?: string;
+  references?: string[];
+  headers?: Record<string, string>;
+}): Promise<{ delivered: boolean; detail: string; messageId?: string }> {
   const cfg = await getSettingValue('email_gateway_config', DEFAULT_EMAIL_CONFIG);
   if (!cfg.smtpEnabled) return { delivered: false, detail: 'SMTP desactivado (apenas registado).' };
-  if (!cfg.smtpHost || !(await assertPublicDestination(String(cfg.smtpHost)))) {
+  // SMTP_ALLOW_PRIVATE is for automated tests/on-prem relays only (never set it on Vercel)
+  const allowPrivate = process.env.SMTP_ALLOW_PRIVATE === 'true';
+  if (!cfg.smtpHost || (!allowPrivate && !(await assertPublicDestination(String(cfg.smtpHost))))) {
     return { delivered: false, detail: 'Servidor SMTP inválido ou bloqueado pela política anti-SSRF.' };
   }
   try {
@@ -264,6 +286,7 @@ export async function sendMailViaGateway(msg: { to: string; subject: string; tex
       port,
       secure: port === 465 || String(cfg.smtpEncryption).toUpperCase() === 'SSL/TLS',
       requireTLS: String(cfg.smtpEncryption).toUpperCase() === 'STARTTLS',
+      ignoreTLS: String(cfg.smtpEncryption).toUpperCase() === 'NENHUMA' && allowPrivate,
       auth: cfg.smtpUser ? { user: String(cfg.smtpUser), pass: String(cfg.smtpPassword || '') } : undefined,
       connectionTimeout: 8000,
       greetingTimeout: 8000,
@@ -275,6 +298,9 @@ export async function sendMailViaGateway(msg: { to: string; subject: string; tex
       to: msg.to,
       subject: msg.subject.replace(/[\r\n]+/g, ' ').slice(0, 300),
       text: msg.text.slice(0, 100_000),
+      inReplyTo: msg.inReplyTo,
+      references: msg.references,
+      headers: msg.headers,
     });
     return { delivered: true, detail: `Entregue ao servidor SMTP (${info.response?.slice(0, 80) || 'OK'}).`, messageId: info.messageId };
   } catch (err) {

@@ -2,6 +2,33 @@
 // Usage: BASE_URL=http://localhost:3000 BOOTSTRAP_TOKEN=... ADMIN_EMAIL=... node scripts/e2e-security.mjs
 import crypto from 'node:crypto';
 
+// Optional local SMTP sink (E2E_SMTP_PORT) to verify automatic replies are really sent
+const SMTP_PORT = Number(process.env.E2E_SMTP_PORT || 0);
+const sentMail = [];
+if (SMTP_PORT) {
+  const { SMTPServer } = await import('smtp-server');
+  const { simpleParser } = await import('mailparser');
+  const sink = new SMTPServer({
+    authOptional: true,
+    disabledCommands: ['STARTTLS'],
+    onData(stream, _session, cb) {
+      simpleParser(stream).then((m) => { sentMail.push(m); cb(); }).catch(cb);
+    },
+  });
+  await new Promise((r) => sink.listen(SMTP_PORT, '127.0.0.1', r));
+  process.on('exit', () => sink.close());
+}
+const waitFor = async (fn, ms = 4000) => { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await new Promise((r) => setTimeout(r, 100)); } return false; };
+async function upload(path, token, fileName, content, headers = {}) {
+  const res = await fetch(BASE + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${token}`, 'X-File-Name': encodeURIComponent(fileName), ...headers },
+    body: content,
+  });
+  let json = null; try { json = await res.json(); } catch {}
+  return { status: res.status, json };
+}
+
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@braveseguros.co.ao';
 const ADMIN_PWD = process.env.ADMIN_PASSWORD || 'Brave#Seguros-Admin-2026';
@@ -228,6 +255,86 @@ check('não remove perfil com utilizadores (409)', (await api(`/api/roles/${cr.j
 await api(`/api/users/${u1.json.id}`, { method: 'PATCH', token: adm3, body: { roleId: role('employee').id } });
 check('remove perfil sem utilizadores', (await api(`/api/roles/${cr.json.id}`, { method: 'DELETE', token: adm3 })).status === 200);
 check('perfil de sistema não removível', (await api(`/api/roles/${role('employee').id}`, { method: 'DELETE', token: adm3 })).status === 400);
+
+console.log('[Documentos: fichas, comprovativos e evidências]');
+const adm4 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+const tA = await api('/api/tickets', { method: 'POST', token: adm4, body: { title: 'Pedido com ficha', description: 'x', category: 'Acessos' } });
+const up1 = await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}&category=${encodeURIComponent('Ficha assinada')}`, adm4, 'Ficha assinada.pdf', pdf);
+check('carregar ficha assinada (PDF)', up1.status === 201 && up1.json?.category === 'Ficha assinada' && up1.json?.sha256?.length === 64, JSON.stringify(up1.json));
+const lst = await api(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, { token: adm4 });
+check('listar documentos do registo', lst.json?.attachments?.length === 1 && !('content' in lst.json.attachments[0]));
+const dl = await fetch(`${BASE}/api/attachments/${up1.json.id}/download`, { headers: { Authorization: `Bearer ${adm4}` } });
+const dlBuf = Buffer.from(await dl.arrayBuffer());
+check('descarregar documento íntegro (download forçado, sandbox, nosniff)', dlBuf.equals(pdf) && /attachment/.test(dl.headers.get('content-disposition') || '') && /sandbox/.test(dl.headers.get('content-security-policy') || '') && dl.headers.get('x-content-type-options') === 'nosniff');
+check('tipo não permitido (.exe) rejeitado', (await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, adm4, 'virus.exe', Buffer.from('MZ\x90\x00'))).status === 400);
+check('extensão falsa (.pdf com conteúdo HTML) rejeitada', (await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, adm4, 'falso.pdf', Buffer.from('<script>alert(1)</script>'))).status === 400);
+check('ficheiro acima de 4 MB rejeitado', (await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, adm4, 'grande.pdf', Buffer.concat([pdf, Buffer.alloc(4 * 1024 * 1024 + 10)]))).status >= 400);
+const eml = Buffer.from('From: Cliente <cliente@exemplo.ao>\r\nTo: suporte@braveseguros.co.ao\r\nSubject: Comprovativo de pagamento\r\nDate: Fri, 04 Dec 2026 10:00:00 +0100\r\nMessage-ID: <c1@exemplo.ao>\r\n\r\nSegue o comprovativo.\r\n');
+const upE = await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}&category=${encodeURIComponent('Comprovativo de email')}`, adm4, 'comprovativo.eml', eml);
+check('anexar email como comprovativo (.eml) com metadados', upE.status === 201 && /Assunto: Comprovativo de pagamento/.test(upE.json?.description || ''), JSON.stringify(upE.json));
+const colabEmail2 = `docs.${stamp}@braveseguros.co.ao`;
+const cu = await api('/api/users', { method: 'POST', token: adm4, body: { email: colabEmail2, fullName: 'Colab Docs', roleId: role('employee').id, initialPassword: tempPwd } });
+const colabTok = await firstLogin(colabEmail2, tempPwd, empPwd);
+check('colaborador não vê documentos de ticket alheio', (await api(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, { token: colabTok })).status === 404);
+check('colaborador não descarrega documento alheio', (await fetch(`${BASE}/api/attachments/${up1.json.id}/download`, { headers: { Authorization: `Bearer ${colabTok}` } })).status === 404);
+const ownT = await api('/api/tickets', { method: 'POST', token: colabTok, body: { title: 'Meu pedido', description: 'x', category: 'Acessos' } });
+const upOwn = await upload(`/api/attachments?entityType=ticket&entityId=${ownT.json.id}&category=${encodeURIComponent('Ficha assinada')}`, colabTok, 'ficha.pdf', pdf);
+check('colaborador carrega ficha no seu próprio ticket', upOwn.status === 201);
+check('colaborador não remove documento de outro', (await api(`/api/attachments/${up1.json.id}`, { method: 'DELETE', token: colabTok })).status >= 403);
+check('autor remove o seu documento (24h)', (await api(`/api/attachments/${upOwn.json.id}`, { method: 'DELETE', token: colabTok })).status === 200);
+const srs = await api('/api/service-requests', { token: adm4 });
+const sr0 = srs.json?.[0];
+check('ficha num pedido de serviço/acesso', (await upload(`/api/attachments?entityType=service_request&entityId=${sr0.id}&category=${encodeURIComponent('Ficha assinada')}`, adm4, 'pedido-acesso.pdf', pdf)).status === 201);
+const chs = await api('/api/changes', { token: adm4 });
+check('autorização numa mudança (RFC)', (await upload(`/api/attachments?entityType=change&entityId=${chs.json[0].id}&category=${encodeURIComponent('Autorização')}`, adm4, 'autorizacao-cab.pdf', pdf)).status === 201);
+check('tipo de registo inválido → 400', (await api('/api/attachments?entityType=users&entityId=1', { token: adm4 })).status === 400);
+
+console.log('[Incidentes por email com resposta automática]');
+const cfgPatch = await api('/api/integrations-hub/email', { method: 'PATCH', token: adm4, body: {
+  inboundEnabled: true, autoReplyEnabled: true, emailTicketType: 'Incidente', allowedSenderDomains: 'braveseguros.co.ao, exemplo.ao',
+  smtpEnabled: Boolean(SMTP_PORT), smtpHost: '127.0.0.1', smtpPort: SMTP_PORT || 2525, smtpEncryption: 'NENHUMA', smtpUser: '', senderEmail: 'servicedesk@braveseguros.co.ao', inboundMailbox: 'suporte@braveseguros.co.ao',
+} });
+const mailKey = cfgPatch.json?.generatedMailSecret;
+check('configurar recepção de email', cfgPatch.status === 200 && Boolean(mailKey), JSON.stringify(cfgPatch.json).slice(0, 200));
+const mime = (from, subject, msgId, extraHeaders = '', body = 'A impressora do piso 2 não imprime.', attach = '') => Buffer.from(
+  `From: Utilizador <${from}>\r\nTo: suporte@braveseguros.co.ao\r\nSubject: ${subject}\r\nMessage-ID: ${msgId}\r\nDate: ${new Date().toUTCString()}\r\nMIME-Version: 1.0\r\n${extraHeaders}` +
+  (attach ? `Content-Type: multipart/mixed; boundary="b1"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n${attach}--b1--\r\n` : `Content-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n`)).toString('base64');
+const inbound = (raw, key = mailKey) => api('/api/integrations/inbound-email', { method: 'POST', headers: { 'X-MailGateway-Key': key || '' }, body: { rawMime: raw } });
+check('webhook de email sem chave → 401', (await inbound(mime(colabEmail2, 'x', `<k${stamp}@x>`), 'errada')).status === 401);
+const pdfPart = `--b1\r\nContent-Type: application/pdf; name="relatorio.pdf"\r\nContent-Disposition: attachment; filename="relatorio.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n${pdf.toString('base64')}\r\n--b1\r\nContent-Type: application/octet-stream; name="setup.exe"\r\nContent-Disposition: attachment; filename="setup.exe"\r\nContent-Transfer-Encoding: base64\r\n\r\nTVqQAAMAAAAEAAAA\r\n`;
+const m1 = await inbound(mime(colabEmail2, 'Impressora avariada', `<m1.${stamp}@braveseguros.co.ao>`, '', 'A impressora do piso 2 não imprime.', pdfPart));
+check('email abre incidente', m1.status === 201 && m1.json?.action === 'created' && /^TKT-/.test(m1.json?.ticketNumber || ''), JSON.stringify(m1.json));
+check('anexos do email guardados no ticket (exe bloqueado)', m1.json?.attachmentsStored === 2 && m1.json?.attachmentsSkipped?.some((x) => x.startsWith('setup.exe')));
+const tk = (await api(`/api/tickets/${m1.json.ticketId}/dossier`, { token: adm4 })).json?.ticket;
+check('ticket criado como Incidente associado ao colaborador', tk?.type === 'Incidente' && tk?.category === 'Submissão por Email' && tk?.requesterName === 'Utilizador');
+if (SMTP_PORT) {
+  const got = await waitFor(() => sentMail.some((m) => (m.subject || '').includes(m1.json.ticketNumber)));
+  const reply = sentMail.find((m) => (m.subject || '').includes(m1.json.ticketNumber));
+  check('resposta automática enviada com nº do ticket', got && m1.json.autoReplied === true && reply?.to?.text?.includes(colabEmail2));
+  check('resposta automática marcada (Auto-Submitted, In-Reply-To)', reply?.headers?.get('auto-submitted') === 'auto-replied' && reply?.inReplyTo === `<m1.${stamp}@braveseguros.co.ao>`);
+}
+check('email repetido (mesmo Message-ID) não duplica', (await inbound(mime(colabEmail2, 'Impressora avariada', `<m1.${stamp}@braveseguros.co.ao>`))).json?.action === 'duplicate');
+const m2 = await inbound(mime(colabEmail2, `RE: [${m1.json.ticketNumber}] Recebemos o seu pedido`, `<m2.${stamp}@braveseguros.co.ao>`, '', 'Já experimentei reiniciar.\r\n\r\nEm 5 dez 2026, Service Desk escreveu:\r\n> texto antigo'));
+const dos = (await api(`/api/tickets/${m1.json.ticketId}/dossier`, { token: adm4 })).json;
+check('resposta com [TKT-…] vira comentário (sem histórico citado)', m2.json?.action === 'commented' && dos.comments.some((c) => c.body === 'Já experimentei reiniciar.'));
+const m3 = await inbound(mime(`intruso.${stamp}@exemplo.ao`, `RE: [${m1.json.ticketNumber}] quero ver`, `<m3.${stamp}@exemplo.ao>`));
+check('terceiro com o nº do ticket não escreve no ticket alheio', m3.json?.action === 'created' && m3.json?.ticketId !== m1.json.ticketId);
+const before = sentMail.length;
+const m4 = await inbound(mime(`robot.${stamp}@exemplo.ao`, 'Out of office', `<m4.${stamp}@exemplo.ao>`, 'Auto-Submitted: auto-replied\r\n'));
+check('email automático não recebe resposta (anti-loop)', m4.json?.autoReplied === false && /Auto-Submitted/.test(m4.json?.detail || ''));
+const m5 = await inbound(mime(`alguem@gmail.com`, 'Spam', `<m5.${stamp}@gmail.com>`));
+check('domínio não autorizado rejeitado', m5.status === 422 && m5.json?.action === 'rejected');
+const m6 = await inbound(mime('servicedesk@braveseguros.co.ao', `[${m1.json.ticketNumber}] eco`, `<m6.${stamp}@braveseguros.co.ao>`));
+check('emails da própria plataforma ignorados (anti-loop)', m6.json?.action === 'rejected');
+if (SMTP_PORT) check('sem respostas automáticas extra', sentMail.length - before <= 1, `+${sentMail.length - before}`);
+const stw = await api('/api/integrations/inbound-email', { method: 'POST', headers: { 'X-MailGateway-Key': mailKey }, body: { fromEmail: colabEmail2, subject: 'Formato estruturado', bodyText: 'Sem MIME', messageId: `<s1.${stamp}@x>`, attachments: [{ fileName: 'evidencia.png', contentBase64: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64') }] } });
+check('webhook em formato estruturado (JSON + anexos base64)', stw.status === 201 && stw.json?.attachmentsStored === 2, JSON.stringify(stw.json));
+const lg = await api('/api/integrations/email/log', { token: adm4 });
+check('registo de emails (entrada e respostas)', lg.status === 200 && lg.json.some((r) => r.action === 'created') && (!SMTP_PORT || lg.json.some((r) => r.action === 'auto_reply')));
+check('poll IMAP sem autorização → 401', (await api('/api/integrations/email/poll', { method: 'POST', headers: { 'X-Session-Transport': '' } })).status === 401);
+const pl = await api('/api/integrations/email/poll', { method: 'POST', token: adm4 });
+check('poll IMAP desactivado responde sem erro', pl.status === 200 && /desactivada/.test(pl.json?.detail || ''));
 
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

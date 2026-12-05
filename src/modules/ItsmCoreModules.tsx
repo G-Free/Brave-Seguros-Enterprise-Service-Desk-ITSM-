@@ -5,6 +5,7 @@ import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser, LookupsData } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
+import { RecordDocuments } from '../components/RecordDocuments';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
@@ -255,6 +256,7 @@ export const IncidentManagementModule: React.FC<{
               </button>
             </div>
             <div className="p-6 overflow-y-auto space-y-4 text-xs">
+              <RecordDocuments entityType="incident" record={selected} user={user} onNotify={onNotify} />
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                   <p className="text-slate-500">Estado</p>
@@ -896,7 +898,8 @@ export const ChangeManagementModule: React.FC<{
               </div>
               <button type="button" onClick={() => setSelected(null)}><X className="w-5 h-5" /></button>
             </div>
-            <div className="p-6 space-y-4 text-xs">
+            <div className="p-6 space-y-4 text-xs overflow-y-auto">
+              <RecordDocuments entityType="change" record={selected} user={user} onNotify={onNotify} />
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                   <p className="text-slate-500">Aprovação Técnica</p>
@@ -1363,6 +1366,7 @@ export const ServiceRequestModule: React.FC<{
             </div>
 
             <div className="p-6 overflow-y-auto space-y-6 text-xs">
+              <RecordDocuments entityType="service_request" record={selected} user={user} onNotify={onNotify} />
               {/* Summary Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">

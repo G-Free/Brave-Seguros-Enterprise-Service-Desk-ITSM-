@@ -19,6 +19,7 @@ import { AuthUser, LookupsData } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataColumn, DataTable } from '../components/DataTable';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
+import { RecordDocuments } from '../components/RecordDocuments';
 
 export interface TicketRow {
   id: number;
@@ -1106,8 +1107,9 @@ export const ServiceDeskModule: React.FC<{
                     </div>
                   </div>
 
-                  {/* Right Column: Routing, SLA, KB Suggestions */}
+                  {/* Right Column: Documents, Routing, SLA, KB Suggestions */}
                   <div className="space-y-4">
+                    <RecordDocuments entityType="ticket" record={selectedDossier.ticket} user={user} onNotify={onNotify} />
                     <div className="p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
                       <p className="font-bold text-slate-900">Gestão & Encaminhamento</p>
 

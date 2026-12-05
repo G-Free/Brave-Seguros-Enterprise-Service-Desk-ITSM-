@@ -73,8 +73,42 @@ export const IntegrationsCommModule: React.FC<{
     defaultDepartmentId: '',
     defaultRequestType: 'Submissão por Email / Suporte Geral',
     autoReplyEnabled: true,
+    emailTicketType: 'Incidente',
+    emailDefaultImpact: 'Médio',
+    emailDefaultUrgency: 'Média',
+    imapEnabled: false,
+    inboundUser: '',
+    inboundPassword: '',
+    hasInboundPassword: false,
+    inboundTls: true,
+    autoReplySubject: '[{ticket}] Recebemos o seu pedido: {assunto}',
+    autoReplyTemplate: '',
   });
   const [revealedMailSecret, setRevealedMailSecret] = useState('');
+  const [emailLog, setEmailLog] = useState<Array<{ id: number; direction: string; fromEmail: string; toEmail: string; subject: string; channel: string; action: string; autoReplied: boolean; detail: string; createdAt: string }>>([]);
+  const [polling, setPolling] = useState(false);
+
+  const loadEmailLog = async () => {
+    try {
+      setEmailLog(await apiFetch('/api/integrations/email/log'));
+    } catch {
+      setEmailLog([]);
+    }
+  };
+
+  const pollNow = async () => {
+    setPolling(true);
+    try {
+      const res = await apiFetch<{ detail: string }>('/api/integrations/email/poll', { method: 'POST', body: '{}' });
+      onNotify('info', 'Caixa de correio verificada', res.detail);
+      loadEmailLog();
+      onRefreshMetrics();
+    } catch (e: any) {
+      onNotify('error', 'Falha ao verificar a caixa', e.message);
+    } finally {
+      setPolling(false);
+    }
+  };
 
   // Interactive Tests
   const [simExt, setSimExt] = useState({
@@ -103,7 +137,7 @@ export const IntegrationsCommModule: React.FC<{
     try {
       const res = await apiFetch<any>('/api/integrations-hub/overview');
       setExtCfg((prev) => ({ ...prev, ...res.externalServiceDesk, outboundApiKey: '' }));
-      setEmailCfg((prev) => ({ ...prev, ...res.emailConfig, smtpPassword: '' }));
+      setEmailCfg((prev) => ({ ...prev, ...res.emailConfig, smtpPassword: '', inboundPassword: '' }));
       setIntegrationsList(res.integrations || []);
       setLogs(res.logs || []);
     } catch (e: any) {
@@ -115,6 +149,7 @@ export const IntegrationsCommModule: React.FC<{
 
   useEffect(() => {
     load();
+    loadEmailLog();
   }, []);
 
   const saveExternalSd = async (e: React.FormEvent, rotateSecret = false) => {
@@ -203,11 +238,12 @@ export const IntegrationsCommModule: React.FC<{
   const handleSimulateInboundEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await apiFetch<{ requestCode: string }>('/api/integrations/inbound-email', {
+      const res = await apiFetch<{ action: string; ticketNumber?: string; detail: string }>('/api/integrations/inbound-email', {
         method: 'POST',
-        body: JSON.stringify(simInboundMail),
+        body: JSON.stringify({ ...simInboundMail, messageId: `<teste-${Date.now()}@brave-esd>` }),
       });
-      onNotify('success', `Email convertido em Pedido ${res.requestCode}`, 'Registado no Módulo 05.');
+      onNotify(res.action === 'rejected' ? 'error' : 'success', res.ticketNumber ? `Email → ${res.ticketNumber}` : 'Email processado', res.detail);
+      loadEmailLog();
       load();
       onRefreshMetrics();
     } catch (e: any) {
@@ -542,44 +578,101 @@ export const IntegrationsCommModule: React.FC<{
 
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
               <label className="flex items-center justify-between text-xs font-bold text-slate-900 cursor-pointer">
-                <span>Receber & Converter Emails em Pedidos (Email-to-Request)</span>
+                <span>Abrir Incidentes por Email (Email-to-Ticket)</span>
                 <input
                   type="checkbox"
                   checked={emailCfg.inboundEnabled}
                   onChange={(e) => setEmailCfg({ ...emailCfg, inboundEnabled: e.target.checked })}
                 />
               </label>
+              <p className="text-[11px] text-slate-600">
+                Cada email recebido abre um ticket com o email original e os anexos guardados como documentos. Respostas com o número
+                <code className="font-mono"> [TKT-…]</code> no assunto são acrescentadas ao ticket existente.
+              </p>
               <div className="grid grid-cols-2 gap-2">
                 <input
-                  placeholder="Caixa Monitorizada (ex: suporte@...)"
+                  placeholder="Caixa monitorizada (ex: suporte@...)"
                   value={emailCfg.inboundMailbox}
                   onChange={(e) => setEmailCfg({ ...emailCfg, inboundMailbox: e.target.value })}
                   className="px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono"
                 />
                 <input
-                  placeholder="Domínios Permitidos (vazio = todos; ex: braveseguros.co.ao)"
+                  placeholder="Domínios permitidos (vazio = todos; ex: braveseguros.co.ao)"
                   value={emailCfg.allowedSenderDomains}
                   onChange={(e) => setEmailCfg({ ...emailCfg, allowedSenderDomains: e.target.value })}
                   className="px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={emailCfg.defaultDepartmentId}
-                  onChange={(e) => setEmailCfg({ ...emailCfg, defaultDepartmentId: e.target.value })}
-                  className="px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs"
-                >
-                  <option value="">Área Padrão (1.ª Direcção)</option>
-                  {lookups.departments.map((d) => (
-                    <option key={d.id} value={d.id}>{d.name}</option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <label className="text-[10px] text-slate-500">Tipo de ticket
+                  <select value={emailCfg.emailTicketType} onChange={(e) => setEmailCfg({ ...emailCfg, emailTicketType: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
+                    <option>Incidente</option>
+                    <option>Pedido de Serviço</option>
+                  </select>
+                </label>
+                <label className="text-[10px] text-slate-500">Impacto
+                  <select value={emailCfg.emailDefaultImpact} onChange={(e) => setEmailCfg({ ...emailCfg, emailDefaultImpact: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
+                    <option>Baixo</option><option>Médio</option><option>Alto</option>
+                  </select>
+                </label>
+                <label className="text-[10px] text-slate-500">Urgência
+                  <select value={emailCfg.emailDefaultUrgency} onChange={(e) => setEmailCfg({ ...emailCfg, emailDefaultUrgency: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
+                    <option>Baixa</option><option>Média</option><option>Alta</option>
+                  </select>
+                </label>
+                <label className="text-[10px] text-slate-500">Área por omissão
+                  <select value={emailCfg.defaultDepartmentId} onChange={(e) => setEmailCfg({ ...emailCfg, defaultDepartmentId: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs">
+                    <option value="">Do remetente / 1.ª área</option>
+                    {lookups.departments.map((d) => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-2">
+                <label className="flex items-center justify-between text-xs font-semibold text-slate-800 cursor-pointer">
+                  <span>Resposta automática ao remetente</span>
+                  <input type="checkbox" checked={emailCfg.autoReplyEnabled} onChange={(e) => setEmailCfg({ ...emailCfg, autoReplyEnabled: e.target.checked })} />
+                </label>
                 <input
-                  placeholder="Prefixo Tipo Pedido"
-                  value={emailCfg.defaultRequestType}
-                  onChange={(e) => setEmailCfg({ ...emailCfg, defaultRequestType: e.target.value })}
-                  className="px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs"
+                  placeholder="Assunto da resposta"
+                  value={emailCfg.autoReplySubject}
+                  onChange={(e) => setEmailCfg({ ...emailCfg, autoReplySubject: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
                 />
+                <textarea
+                  rows={5}
+                  placeholder="Mensagem da resposta automática"
+                  value={emailCfg.autoReplyTemplate}
+                  onChange={(e) => setEmailCfg({ ...emailCfg, autoReplyTemplate: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono"
+                />
+                <p className="text-[10px] text-slate-500">
+                  Variáveis: {'{nome}'} {'{ticket}'} {'{assunto}'} {'{prioridade}'} {'{prazo}'}. Requer o envio SMTP activo. Não responde a emails automáticos,
+                  listas ou à própria plataforma, e no máximo 5 respostas por remetente por hora.
+                </p>
+              </div>
+
+              <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-2">
+                <label className="flex items-center justify-between text-xs font-semibold text-slate-800 cursor-pointer">
+                  <span>Ler a caixa automaticamente (IMAP)</span>
+                  <input type="checkbox" checked={emailCfg.imapEnabled} onChange={(e) => setEmailCfg({ ...emailCfg, imapEnabled: e.target.checked })} />
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <input placeholder="Servidor IMAP" value={emailCfg.inboundHost} onChange={(e) => setEmailCfg({ ...emailCfg, inboundHost: e.target.value })} className="col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono" />
+                  <input placeholder="Porta" value={emailCfg.inboundPort} onChange={(e) => setEmailCfg({ ...emailCfg, inboundPort: Number(e.target.value) || 993 })} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono" />
+                  <input placeholder="Utilizador (vazio = caixa monitorizada)" value={emailCfg.inboundUser} onChange={(e) => setEmailCfg({ ...emailCfg, inboundUser: e.target.value })} className="col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono" />
+                  <input type="password" autoComplete="new-password" placeholder={emailCfg.hasInboundPassword ? '•••••• (definida)' : 'Palavra-passe / app password'} value={emailCfg.inboundPassword} onChange={(e) => setEmailCfg({ ...emailCfg, inboundPassword: e.target.value })} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs" />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[10px] text-slate-500">
+                    Verificada a cada 2 minutos. Microsoft 365 não permite IMAP com palavra-passe: nesse caso use o gateway (webhook) abaixo.
+                  </p>
+                  <button type="button" disabled={polling} onClick={pollNow} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold disabled:opacity-50">
+                    {polling ? 'A verificar…' : 'Verificar caixa agora'}
+                  </button>
+                </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                 <span>Gateway: <code className="font-mono">POST {emailCfg.inboundMailWebhookPath}</code></span>
@@ -638,10 +731,10 @@ export const IntegrationsCommModule: React.FC<{
             <form onSubmit={handleSimulateInboundEmail} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <h3 className="text-sm font-bold text-slate-900">Submeter / Simular Pedido por Email</h3>
+                <h3 className="text-sm font-bold text-slate-900">Testar: abrir incidente por email</h3>
               </div>
               <p className="text-xs text-slate-600">
-                Converte o email recebido em pedido oficial no Módulo 05 e notifica a área responsável.
+                Simula a chegada de um email: abre o ticket, guarda o email como documento e envia a resposta automática.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -675,9 +768,31 @@ export const IntegrationsCommModule: React.FC<{
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
               />
               <button type="submit" className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">
-                Converter Email em Pedido
+                Simular email recebido
               </button>
             </form>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900">Últimos emails processados</h3>
+                <button type="button" onClick={loadEmailLog} className="text-[11px] font-semibold text-slate-600 hover:text-slate-900">Actualizar</button>
+              </div>
+              {emailLog.length === 0 && <p className="text-xs text-slate-500">Ainda não há emails processados.</p>}
+              <ul className="space-y-1.5 max-h-72 overflow-y-auto">
+                {emailLog.map((m) => (
+                  <li key={m.id} className="text-[11px] border-b border-slate-100 pb-1.5">
+                    <span className={`inline-block px-1.5 rounded mr-1.5 font-semibold ${m.action === 'rejected' ? 'bg-red-50 text-red-700' : m.direction === 'outbound' ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                      {m.direction === 'outbound' ? 'Resposta' : { created: 'Novo ticket', commented: 'Comentário', duplicate: 'Duplicado', rejected: 'Rejeitado' }[m.action] || m.action}
+                    </span>
+                    <span className="font-semibold text-slate-800">{m.subject}</span>
+                    <span className="block text-slate-500">
+                      {m.direction === 'outbound' ? `para ${m.toEmail}` : `de ${m.fromEmail}`} · {m.channel} · {formatDateTimePt(m.createdAt)}
+                    </span>
+                    {m.detail && <span className="block text-slate-400 truncate" title={m.detail}>{m.detail}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
       )}
