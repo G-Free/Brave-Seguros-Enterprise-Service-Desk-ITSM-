@@ -85,7 +85,7 @@ export function injectQuery(url, queryToInject) {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Brave Seguros • Enterprise Service Desk running on http://0.0.0.0:${PORT}`);
+    console.log(`BRAVE • Enterprise Service Desk running on http://0.0.0.0:${PORT}`);
   });
 }
 

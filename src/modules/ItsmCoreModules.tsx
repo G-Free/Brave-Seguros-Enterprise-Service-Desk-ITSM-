@@ -7,6 +7,7 @@ import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
 import { RecordDocuments } from '../components/RecordDocuments';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
+import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, ReportsPanel, TrendChartBlock, countBy, perMonth } from '../components/Charts';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
 
@@ -21,7 +22,7 @@ export const IncidentManagementModule: React.FC<{
 }> = ({ user, lookups, onNotify, onOpenExport }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selected, setSelected] = useState<any | null>(null);
   const [timelineEntry, setTimelineEntry] = useState('');
   const [form, setForm] = useState({
@@ -80,7 +81,6 @@ export const IncidentManagementModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="02"
       title="Incident Management"
       description="Gestão de incidentes críticos, comunicação de indisponibilidades, planos de recuperação e Sala de Coordenação (Major Incident War Room)."
       alerts={
@@ -98,6 +98,7 @@ export const IncidentManagementModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
+      availableTabs={['overview', 'records', 'create', 'history', 'reports']}
       createLabel="Registar Incidente"
       onCreateClick={() => setTab('create')}
       onExportClick={() =>
@@ -117,27 +118,61 @@ export const IncidentManagementModule: React.FC<{
         })
       }
     >
-      {(tab === 'records' || tab === 'overview' || tab === 'history') && (
+      {tab === 'overview' && (
         <div className="space-y-4">
-          {majorActive.length > 0 && tab === 'overview' && (
-            <div className="bg-slate-900 text-white rounded-2xl p-5 border border-red-500/40">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-2.5 text-amber-400 font-bold text-sm">
-                  <Flame className="w-5 h-5 text-red-400" />
-                  <span>War Room Activa: {majorActive[0].warRoomCode}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelected(majorActive[0])}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold"
-                >
-                  Entrar na Sala de Coordenação
-                </button>
+          {majorActive.length > 0 && (
+            <div className="bg-slate-900 text-white rounded-2xl p-5 border border-red-500/40 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="flex items-center gap-2 text-amber-400 font-bold text-sm"><Flame className="w-5 h-5 text-red-400" /> War Room activa: {majorActive[0].warRoomCode}</p>
+                <p className="text-xs text-slate-300 mt-1">{majorActive[0].title}</p>
               </div>
-              <p className="text-xs text-slate-300 mt-2">{majorActive[0].title}</p>
+              <button type="button" onClick={() => setSelected(majorActive[0])} className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold">Entrar na Sala de Coordenação</button>
             </div>
           )}
+          <OverviewGrid>
+            <ChartCard title="Incidentes por mês" subtitle="Últimos 6 meses" className="lg:col-span-2">
+              <TrendChartBlock data={perMonth(rows, (r) => r.createdAt)} label="Incidentes" color="#ef4444" />
+            </ChartCard>
+            <ChartCard title="Por severidade" empty={!rows.length}>
+              <DonutChartBlock data={countBy(rows, 'severity')} />
+            </ChartCard>
+            <ChartCard title="Por estado" empty={!rows.length}>
+              <BarChartBlock data={countBy(rows, 'status')} semantic bars={[{ key: 'value', label: 'Incidentes' }]} />
+            </ChartCard>
+            <ChartCard title="Major vs operacionais" empty={!rows.length}>
+              <DonutChartBlock semantic={false} data={[{ name: 'Major Incident', value: rows.filter((r) => r.isMajor).length }, { name: 'Operacional', value: rows.filter((r) => !r.isMajor).length }].filter((d) => d.value)} />
+            </ChartCard>
+            <ChartCard title="Responsáveis com mais incidentes">
+              <RankList data={countBy(rows, 'commanderName', 6)} />
+            </ChartCard>
+          </OverviewGrid>
+        </div>
+      )}
 
+      {tab === 'reports' && (
+        <ReportsPanel
+          title="Relatório de incidentes e Major Incidents"
+          description="Lista completa com severidade, War Room, responsável e estado, pronta a exportar."
+          highlights={[
+            { label: 'Total', value: rows.length },
+            { label: 'Em curso', value: rows.filter((r) => r.status === 'Em Curso').length },
+            { label: 'Major', value: rows.filter((r) => r.isMajor).length },
+            { label: 'Resolvidos', value: rows.filter((r) => ['Resolvido', 'Encerrado'].includes(r.status)).length },
+          ]}
+          onPreview={() =>
+            onOpenExport({
+              title: 'Relatório de Gestão de Incidentes & Major Incidents',
+              reference: `REL-INC-${new Date().toISOString().slice(0, 10)}`,
+              issuedBy: user.fullName,
+              columns: ['Código', 'Título', 'Severidade', 'Major', 'Comandante', 'Estado'],
+              rows: rows.map((r) => [r.incidentCode, r.title, r.severity, r.isMajor ? r.warRoomCode : 'Não', r.commanderName, r.status]),
+            })
+          }
+        />
+      )}
+
+      {(tab === 'records' || tab === 'history') && (
+        <div className="space-y-4">
           <DataTable
             rows={tab === 'history' ? rows.filter((r) => ['Resolvido', 'Encerrado'].includes(r.status)) : rows}
             loading={loading}
@@ -234,15 +269,10 @@ export const IncidentManagementModule: React.FC<{
         </form>
       )}
 
-      {(tab === 'approvals' || tab === 'reports' || tab === 'settings') && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 text-xs text-slate-600">
-          Seleccione qualquer incidente na lista de Registos para abrir a Sala de Coordenação (War Room), actualizar cronologia ou emitir relatório pós-incidente.
-        </div>
-      )}
 
       {/* Incident 360° & War Room Modal */}
       {selected && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
@@ -347,7 +377,7 @@ export const ProblemManagementModule: React.FC<{
 }> = ({ user, onNotify, onOpenExport }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selected, setSelected] = useState<any | null>(null);
   const [aiRcaLoading, setAiRcaLoading] = useState(false);
   const [form, setForm] = useState({
@@ -415,7 +445,6 @@ export const ProblemManagementModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="03"
       title="Problem Management"
       description="Identificação de problemas recorrentes, método dos 5 Porquês, Diagrama de Ishikawa, Erros Conhecidos (KEDB) e planos definitivos."
       kpis={[
@@ -461,6 +490,31 @@ export const ProblemManagementModule: React.FC<{
             Abrir Pré-Visualização de Relatório
           </button>
         </div>
+      ) : tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Problemas por estado" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'status')} />
+          </ChartCard>
+          <ChartCard title="Por prioridade" empty={!rows.length}>
+            <BarChartBlock data={countBy(rows, 'priority')} semantic bars={[{ key: 'value', label: 'Problemas' }]} />
+          </ChartCard>
+          <ChartCard title="Por categoria" empty={!rows.length}>
+            <BarChartBlock data={countBy(rows, 'category', 6)} horizontal bars={[{ key: 'value', label: 'Problemas', color: '#6366f1' }]} />
+          </ChartCard>
+          <ChartCard title="Problemas abertos por mês" className="lg:col-span-2">
+            <TrendChartBlock data={perMonth(rows, (r) => r.createdAt)} label="Problemas" />
+          </ChartCard>
+          <ChartCard title="Base de erros conhecidos (KEDB)" empty={!rows.length}>
+            <DonutChartBlock
+              semantic={false}
+              data={[
+                { name: 'Com erro conhecido', value: rows.filter((r) => r.knownErrorCode).length },
+                { name: 'Com causa-raiz', value: rows.filter((r) => r.rootCause && !r.knownErrorCode).length },
+                { name: 'Em análise', value: rows.filter((r) => !r.rootCause && !r.knownErrorCode).length },
+              ].filter((d) => d.value)}
+            />
+          </ChartCard>
+        </OverviewGrid>
       ) : tab !== 'create' ? (
         <DataTable
           rows={tab === 'history' ? rows.filter((r) => r.status === 'Resolvido') : rows}
@@ -524,7 +578,7 @@ export const ProblemManagementModule: React.FC<{
       )}
 
       {selected && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
@@ -673,7 +727,7 @@ export const ChangeManagementModule: React.FC<{
 }> = ({ user, onNotify, onOpenExport, onRefreshMetrics }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selected, setSelected] = useState<any | null>(null);
   const [form, setForm] = useState({
     title: '',
@@ -729,7 +783,6 @@ export const ChangeManagementModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="04"
       title="Change Management"
       description="Controlo de mudanças (RFC), avaliação de risco, planos de rollback, aprovações CAB, janelas de manutenção e conflitos."
       alerts={
@@ -780,6 +833,24 @@ export const ChangeManagementModule: React.FC<{
             Abrir Pré-Visualização de Relatório
           </button>
         </div>
+      ) : tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Mudanças por estado" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'status')} />
+          </ChartCard>
+          <ChartCard title="Por nível de risco" empty={!rows.length}>
+            <BarChartBlock data={countBy(rows, 'riskLevel')} semantic bars={[{ key: 'value', label: 'RFCs' }]} />
+          </ChartCard>
+          <ChartCard title="Por tipo de mudança" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'changeType')} semantic={false} />
+          </ChartCard>
+          <ChartCard title="RFCs registadas por mês" className="lg:col-span-2">
+            <TrendChartBlock data={perMonth(rows, (r) => r.createdAt)} label="RFCs" color="#6366f1" />
+          </ChartCard>
+          <ChartCard title="Decisão do CAB" empty={!rows.length}>
+            <BarChartBlock data={countBy(rows, 'cabStatus')} semantic horizontal bars={[{ key: 'value', label: 'RFCs' }]} />
+          </ChartCard>
+        </OverviewGrid>
       ) : tab !== 'create' ? (
         <DataTable
           rows={
@@ -887,7 +958,7 @@ export const ChangeManagementModule: React.FC<{
       )}
 
       {selected && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
@@ -966,7 +1037,7 @@ export const ServiceRequestModule: React.FC<{
 }> = ({ user, lookups, preselectedService, onNotify, onOpenExport, onRefreshMetrics }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>(preselectedService ? 'create' : 'records');
+  const [tab, setTab] = useState<ModuleSubTab>(preselectedService ? 'create' : 'overview');
   const [selected, setSelected] = useState<any | null>(null);
   const [requestType, setRequestType] = useState(preselectedService || 'Criação de Utilizador & Permissões');
   const [targetUser, setTargetUser] = useState('');
@@ -1105,7 +1176,6 @@ export const ServiceRequestModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="05"
       title="Service Request Management"
       description="Pedidos padronizados de acessos, software, equipamentos e configuração com fluxo de aprovação obrigatório e encaminhamento entre áreas."
       kpis={[
@@ -1165,6 +1235,24 @@ export const ServiceRequestModule: React.FC<{
             Abrir Pré-Visualização de Relatório
           </button>
         </div>
+      ) : tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Pedidos por mês" className="lg:col-span-2">
+            <TrendChartBlock data={perMonth(rows, (r) => r.createdAt)} label="Pedidos" color="#0ea5e9" />
+          </ChartCard>
+          <ChartCard title="Estado de aprovação" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'approvalStatus')} />
+          </ChartCard>
+          <ChartCard title="Estado de execução" empty={!rows.length}>
+            <BarChartBlock data={countBy(rows, 'fulfillmentStatus')} semantic bars={[{ key: 'value', label: 'Pedidos' }]} />
+          </ChartCard>
+          <ChartCard title="Tipos de pedido mais frequentes">
+            <RankList data={countBy(rows, 'requestType', 6)} />
+          </ChartCard>
+          <ChartCard title="Pedidos por área responsável">
+            <RankList data={countBy(rows, (r: any) => deptNameById(r.departmentId), 6)} />
+          </ChartCard>
+        </OverviewGrid>
       ) : tab !== 'create' ? (
         <DataTable
           rows={
@@ -1321,7 +1409,7 @@ export const ServiceRequestModule: React.FC<{
 
       {/* Full-Info Service Request Detail & Forwarding Modal */}
       {selected && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-4">
               <div className="min-w-0">
@@ -1556,7 +1644,7 @@ export const SlaManagementModule: React.FC<{
 }> = ({ user, onNotify, onOpenExport }) => {
   const [data, setData] = useState<{ policies: any[]; events: any[] }>({ policies: [], events: [] });
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [form, setForm] = useState({
     name: '',
     priority: 'Alta',
@@ -1593,7 +1681,6 @@ export const SlaManagementModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="06"
       title="SLA & Performance Management"
       description="Definição de acordos de nível de serviço, calendários úteis, feriados, alertas preventivos e monitorização de incumprimentos."
       kpis={[
@@ -1626,7 +1713,57 @@ export const SlaManagementModule: React.FC<{
         })
       }
     >
-      {tab === 'create' ? (
+      {tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Eventos SLA por tipo" empty={!data.events.length}>
+            <DonutChartBlock data={countBy(data.events, 'eventType')} />
+          </ChartCard>
+          <ChartCard title="Cumprimento" empty={!data.events.length}>
+            <DonutChartBlock
+              data={[
+                { name: 'Cumprido', value: data.events.filter((e) => !e.breached).length },
+                { name: 'Incumprimento', value: data.events.filter((e) => e.breached).length },
+              ].filter((d) => d.value)}
+            />
+          </ChartCard>
+          <ChartCard title="Tempo de resolução por política" subtitle="Minutos (objectivo)" empty={!data.policies.length}>
+            <BarChartBlock
+              horizontal
+              data={data.policies.slice(0, 8).map((p) => ({ name: p.name, '1.ª resposta': p.firstResponseMinutes, Resolução: p.resolutionMinutes }))}
+              bars={[
+                { key: '1.ª resposta', label: '1.ª resposta', color: '#f59e0b' },
+                { key: 'Resolução', label: 'Resolução', color: '#0f172a' },
+              ]}
+            />
+          </ChartCard>
+          <ChartCard title="Eventos SLA por mês" className="lg:col-span-2">
+            <TrendChartBlock data={perMonth(data.events, (e) => e.triggeredAt)} label="Eventos" color="#ef4444" />
+          </ChartCard>
+          <ChartCard title="Políticas por prioridade" empty={!data.policies.length}>
+            <BarChartBlock data={countBy(data.policies, 'priority')} semantic bars={[{ key: 'value', label: 'Políticas' }]} />
+          </ChartCard>
+        </OverviewGrid>
+      ) : tab === 'reports' ? (
+        <ReportsPanel
+          title="Relatório de políticas e cumprimento de SLA"
+          description="Políticas, tempos objectivo, calendário e limiar de alerta, com os indicadores de cumprimento."
+          highlights={[
+            { label: 'Políticas activas', value: data.policies.filter((p) => p.active).length },
+            { label: 'Eventos SLA', value: data.events.length },
+            { label: 'Incumprimentos', value: data.events.filter((e) => e.breached).length },
+            { label: 'Cumprimento', value: data.events.length ? `${Math.round((data.events.filter((e) => !e.breached).length / data.events.length) * 100)}%` : '—' },
+          ]}
+          onPreview={() =>
+            onOpenExport({
+              title: 'Relatório de Políticas e Cumprimento de SLA',
+              reference: `REL-SLA-${new Date().toISOString().slice(0, 10)}`,
+              issuedBy: user.fullName,
+              columns: ['Política', 'Prioridade', '1.ª Resposta (min)', 'Resolução (min)', 'Calendário', 'Alerta'],
+              rows: data.policies.map((p) => [p.name, p.priority, p.firstResponseMinutes, p.resolutionMinutes, p.calendarName, `${p.escalationPercent}%`]),
+            })
+          }
+        />
+      ) : tab === 'create' ? (
         <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Configurar Nova Política SLA</h3>
           <input

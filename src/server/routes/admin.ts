@@ -9,6 +9,9 @@ import {
   eq,
   integrations,
   notificationScope,
+  users,
+  ownNotificationScope,
+  isMasterUser,
   notifications,
   parseId,
   recordAuditLog,
@@ -38,7 +41,7 @@ router.get('/admin/overview', requireAuth, requirePermission('system-admin', 'vi
     db.select().from(workflows).orderBy(workflows.code),
     db.select().from(workflowExecutions).orderBy(desc(workflowExecutions.executedAt)).limit(30),
     db.select().from(integrations).orderBy(integrations.code),
-    db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(80),
+    db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(500),
     db.select().from(departments),
     db.select().from(teams),
     db.select().from(roles),
@@ -60,7 +63,7 @@ router.patch('/admin/settings/:key', validate('PATCH /admin/settings/:key'), req
     const key = String(req.params.key);
     const { value, category } = req.body;
     if (['external_servicedesk_config', 'email_gateway_config'].includes(key)) {
-      return res.status(400).json({ error: 'Use o Módulo 19 (Integrações) para alterar esta configuração.' });
+      return res.status(400).json({ error: 'Use Integrações & Comunicação para alterar esta configuração.' });
     }
     const [existing] = await db.select().from(systemSettings).where(eq(systemSettings.settingKey, key));
     const [saved] = await db
@@ -205,13 +208,34 @@ router.get('/admin/backup', requireAuth, requirePermission('system-admin', 'expo
 
 
 router.get('/notifications', requireAuth, async (req: AuthRequest, res) => {
+  const user = req.authUser!;
+  const master = isMasterUser(user);
   const rows = await db
-    .select()
+    .select({
+      id: notifications.id,
+      userId: notifications.userId,
+      channel: notifications.channel,
+      eventType: notifications.eventType,
+      title: notifications.title,
+      message: notifications.message,
+      linkModule: notifications.linkModule,
+      linkEntityId: notifications.linkEntityId,
+      isRead: notifications.isRead,
+      createdAt: notifications.createdAt,
+      recipientName: users.fullName,
+    })
     .from(notifications)
-    .where(notificationScope(req.authUser!))
+    .leftJoin(users, eq(users.id, notifications.userId))
+    .where(notificationScope(user))
     .orderBy(desc(notifications.createdAt))
-    .limit(30);
-  res.json(rows);
+    .limit(master ? 100 : 30);
+  res.json(
+    rows.map((r) => ({
+      ...r,
+      isOwn: r.userId === user.id,
+      recipientName: master ? r.recipientName || 'Sem destinatário' : undefined,
+    }))
+  );
 });
 
 router.patch('/notifications/:id/read', validate('PATCH /notifications/:id/read'), requireAuth, async (req: AuthRequest, res) => {
@@ -220,13 +244,13 @@ router.patch('/notifications/:id/read', validate('PATCH /notifications/:id/read'
   const [updated] = await db
     .update(notifications)
     .set({ isRead: true })
-    .where(and(eq(notifications.id, id), notificationScope(req.authUser!)))
+    .where(and(eq(notifications.id, id), ownNotificationScope(req.authUser!)))
     .returning();
   if (!updated) return res.status(404).json({ error: 'Notificação não encontrada.' });
   res.json(updated);
 });
 
 router.post('/notifications/read-all', validate('POST /notifications/read-all'), requireAuth, async (req: AuthRequest, res) => {
-  await db.update(notifications).set({ isRead: true }).where(notificationScope(req.authUser!));
+  await db.update(notifications).set({ isRead: true }).where(ownNotificationScope(req.authUser!));
   res.json({ ok: true });
 });

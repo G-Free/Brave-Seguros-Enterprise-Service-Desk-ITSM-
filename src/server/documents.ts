@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { attachments, changes, incidents, serviceRequests, tickets } from '../db/schema.ts';
+import { attachments, changes, contracts, financialRecords, incidents, serviceRequests, tickets, trainings, vendors } from '../db/schema.ts';
 import type { AuthenticatedUser } from './authMiddleware.ts';
 import { hasPermission } from './security.ts';
 
@@ -14,10 +14,20 @@ export const ATTACHMENT_CATEGORIES = [
   'Email de origem',
   'Autorização',
   'Evidência',
+  'Contrato assinado',
+  'Adenda',
+  'Proposta',
+  'Factura',
+  'Nota de encomenda',
+  'Comprovativo de pagamento',
+  'Certidão / Alvará',
+  'Certificado',
+  'Lista de presenças',
+  'Programa',
   'Outro',
 ] as const;
 
-export const ENTITY_TYPES = ['ticket', 'incident', 'service_request', 'change'] as const;
+export const ENTITY_TYPES = ['ticket', 'incident', 'service_request', 'change', 'financial_record', 'contract', 'vendor', 'training'] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 
 const ENTITY_MODULE: Record<EntityType, string> = {
@@ -25,7 +35,20 @@ const ENTITY_MODULE: Record<EntityType, string> = {
   incident: 'incident-management',
   service_request: 'service-requests',
   change: 'change-management',
+  financial_record: 'it-financial',
+  contract: 'contracts-vendors',
+  vendor: 'contracts-vendors',
+  training: 'training',
 };
+
+/** Records whose access boundary is the module permission alone (no requester/owner). */
+const MODULE_SCOPED: EntityType[] = ['incident', 'change', 'financial_record', 'contract', 'vendor', 'training'];
+
+/** Counts per record are only offered where the module permission alone decides access. */
+export function moduleForCountableEntity(entityType: string): string | null {
+  return MODULE_SCOPED.includes(entityType as EntityType) ? ENTITY_MODULE[entityType as EntityType] : null;
+}
+
 
 type FileKind = { ext: string; mime: string; check: (b: Buffer) => boolean };
 
@@ -96,6 +119,22 @@ async function loadEntity(entityType: EntityType, entityId: number) {
       const [r] = await db.select().from(changes).where(eq(changes.id, entityId));
       return r ? { ref: r.rfcCode, requesterId: null, assigneeId: null, departmentId: null } : null;
     }
+    case 'financial_record': {
+      const [r] = await db.select().from(financialRecords).where(eq(financialRecords.id, entityId));
+      return r ? { ref: r.refCode, requesterId: null, assigneeId: null, departmentId: r.departmentId } : null;
+    }
+    case 'contract': {
+      const [r] = await db.select().from(contracts).where(eq(contracts.id, entityId));
+      return r ? { ref: r.contractCode, requesterId: null, assigneeId: null, departmentId: null } : null;
+    }
+    case 'vendor': {
+      const [r] = await db.select().from(vendors).where(eq(vendors.id, entityId));
+      return r ? { ref: r.code, requesterId: null, assigneeId: null, departmentId: null } : null;
+    }
+    case 'training': {
+      const [r] = await db.select().from(trainings).where(eq(trainings.id, entityId));
+      return r ? { ref: r.code, requesterId: null, assigneeId: null, departmentId: r.departmentId } : null;
+    }
   }
 }
 
@@ -125,9 +164,8 @@ export async function resolveEntityAccess(
     isRequester ||
     entity.assigneeId === user.id ||
     (user.dataScope === 'department' && entity.departmentId !== null && entity.departmentId === user.departmentId) ||
-    // incidents and changes have no requester: module permission is the boundary
-    type === 'incident' ||
-    type === 'change';
+    // records without a requester: module permission is the boundary
+    MODULE_SCOPED.includes(type);
   if (!isSuper && !inScope) return { ok: false, status: 404, error: 'Registo não encontrado.' };
 
   if (mode === 'write' && !isSuper && !isRequester && !hasPermission(user.permissions, module, 'edit') && !hasPermission(user.permissions, module, 'approve')) {

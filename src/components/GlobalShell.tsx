@@ -27,6 +27,8 @@ interface NotificationRow {
   linkEntityId: string;
   isRead: boolean;
   createdAt: string;
+  isOwn?: boolean;
+  recipientName?: string;
 }
 
 export const GlobalShell: React.FC<{
@@ -115,7 +117,11 @@ export const GlobalShell: React.FC<{
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const isMaster = notifications.some((n) => n.recipientName !== undefined);
+  const [notifView, setNotifView] = useState<'mine' | 'all'>('mine');
+  const ownNotifications = notifications.filter((n) => n.isOwn !== false);
+  const visibleNotifications = isMaster && notifView === 'all' ? notifications : ownNotifications;
+  const unreadCount = ownNotifications.filter((n) => !n.isRead).length;
   const criticalAlertCount = Object.values(moduleMetrics).reduce(
     (sum, m) => sum + (m.alertCount || 0),
     0
@@ -302,18 +308,32 @@ export const GlobalShell: React.FC<{
                     Marcar todas lidas
                   </button>
                 </div>
+                {isMaster && (
+                  <div className="px-4 py-2 border-b border-slate-200 flex gap-1.5 text-[11px] font-semibold">
+                    {(['mine', 'all'] as const).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setNotifView(v)}
+                        className={`px-2.5 py-1 rounded-lg ${notifView === v ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+                      >
+                        {v === 'mine' ? 'As minhas' : 'Todos os utilizadores'}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                  {notifications.length === 0 ? (
+                  {visibleNotifications.length === 0 ? (
                     <p className="p-4 text-xs text-slate-500 text-center">
                       Sem notificações registadas.
                     </p>
                   ) : (
-                    notifications.map((n) => (
+                    visibleNotifications.map((n) => (
                       <button
                         key={n.id}
                         type="button"
                         onClick={async () => {
-                          if (!n.isRead) {
+                          if (!n.isRead && n.isOwn !== false) {
                             try {
                               await apiFetch(`/api/notifications/${n.id}/read`, { method: 'PATCH' });
                               loadNotifications();
@@ -340,6 +360,9 @@ export const GlobalShell: React.FC<{
                         </div>
                         <p className="text-xs font-bold text-slate-900 mt-0.5">{n.title}</p>
                         <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{n.message}</p>
+                        {n.recipientName && notifView === 'all' && (
+                          <p className="text-[10px] text-slate-400 mt-1">Para: {n.recipientName}</p>
+                        )}
                       </button>
                     ))
                   )}
@@ -424,7 +447,7 @@ export const GlobalShell: React.FC<{
       </header>
 
       {/* Body Layout: Full-Width Workspace without Sidebar */}
-      <div className="flex flex-1 min-h-0 relative z-10">
+      <div className="flex flex-1 min-h-0 relative">
         {/* Main Workspace Container */}
         <main className="flex-1 min-w-0 overflow-y-auto">
           <div className="max-w-[1440px] mx-auto p-4 sm:p-6 lg:p-8">

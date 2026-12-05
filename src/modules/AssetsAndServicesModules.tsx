@@ -6,6 +6,7 @@ import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser, LookupsData } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
+import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, ReportsPanel, countBy, sumBy } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
@@ -22,7 +23,7 @@ export const AssetManagementModule: React.FC<{
 }> = ({ user, lookups, highlightRef, onNotify, onOpenExport }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selected, setSelected] = useState<any | null>(null);
   const [qrUrl, setQrUrl] = useState('');
   const [maintNote, setMaintNote] = useState('');
@@ -102,9 +103,25 @@ export const AssetManagementModule: React.FC<{
     }
   };
 
+  const buildExport = (): DocumentExportPayload => ({
+          title: 'Inventário Patrimonial de Activos Tecnológicos',
+          reference: `REL-AST-${new Date().toISOString().slice(0, 10)}`,
+          issuedBy: user.fullName,
+          columns: ['Código', 'Nome', 'Categoria', 'Marca/Modelo', 'Nº Série', 'Localização', 'Valor', 'Estado'],
+          rows: rows.map((r) => [
+            r.assetTag,
+            r.name,
+            r.category,
+            `${r.brand} ${r.model}`,
+            r.serialNumber,
+            r.location,
+            formatCurrency(r.acquisitionValue, r.currency),
+            r.status,
+          ]),
+        });
+
   return (
     <ModuleFrame
-      moduleNumber="07"
       title="Asset Management"
       description="Inventário patrimonial de computadores, servidores, redes, impressoras, software, licenças, garantias e etiqueta QR Code."
       kpis={[
@@ -120,26 +137,39 @@ export const AssetManagementModule: React.FC<{
       availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Registar Activo"
       onCreateClick={() => setTab('create')}
-      onExportClick={() =>
-        onOpenExport({
-          title: 'Inventário Patrimonial de Activos Tecnológicos',
-          reference: `REL-AST-${new Date().toISOString().slice(0, 10)}`,
-          issuedBy: user.fullName,
-          columns: ['Código', 'Nome', 'Categoria', 'Marca/Modelo', 'Nº Série', 'Localização', 'Valor', 'Estado'],
-          rows: rows.map((r) => [
-            r.assetTag,
-            r.name,
-            r.category,
-            `${r.brand} ${r.model}`,
-            r.serialNumber,
-            r.location,
-            formatCurrency(r.acquisitionValue, r.currency),
-            r.status,
-          ]),
-        })
-      }
+      onExportClick={() => onOpenExport(buildExport())}
     >
-      {tab !== 'create' ? (
+      {tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Activos por categoria" className="lg:col-span-2" empty={!rows.length}>
+            <BarChartBlock data={countBy(rows, 'category')} bars={[{ key: 'value', label: 'Activos', color: '#0f172a' }]} />
+          </ChartCard>
+          <ChartCard title="Por estado" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'status')} />
+          </ChartCard>
+          <ChartCard title="Ciclo de vida" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'lifecycleStage')} semantic={false} />
+          </ChartCard>
+          <ChartCard title="Valor de aquisição por categoria" subtitle="AOA (USD x920, EUR x985)">
+            <RankList data={sumBy(rows, (r: any) => r.category, (r: any) => (Number(r.acquisitionValue) || 0) * (r.currency === 'USD' ? 920 : r.currency === 'EUR' ? 985 : 1), 6)} format={(v) => `${(v / 1e6).toFixed(1)}M`} />
+          </ChartCard>
+          <ChartCard title="Garantias" subtitle="Situação face à data de hoje" empty={!rows.length}>
+            <DonutChartBlock
+              data={[
+                { name: 'Garantia expirada', value: rows.filter((r) => r.warrantyEnd && new Date(r.warrantyEnd) < new Date()).length },
+                { name: 'Expira em 90 dias', value: rows.filter((r) => r.warrantyEnd && new Date(r.warrantyEnd) >= new Date() && new Date(r.warrantyEnd).getTime() - Date.now() < 90 * 864e5).length },
+                { name: 'Em garantia', value: rows.filter((r) => r.warrantyEnd && new Date(r.warrantyEnd).getTime() - Date.now() >= 90 * 864e5).length },
+                { name: 'Sem data', value: rows.filter((r) => !r.warrantyEnd).length },
+              ].filter((d) => d.value)}
+            />
+          </ChartCard>
+          <ChartCard title="Activos por localização" className="lg:col-span-2 xl:col-span-3">
+            <BarChartBlock data={countBy(rows, 'location', 8)} bars={[{ key: 'value', label: 'Activos', color: '#f59e0b' }]} />
+          </ChartCard>
+        </OverviewGrid>
+      ) : tab === 'reports' ? (
+        <ReportsPanel title='Inventário patrimonial' description='Lista completa de activos com categoria, marca/modelo, número de série, localização, valor e estado.' highlights={[{ label: 'Activos', value: rows.length }, { label: 'Em manutenção', value: rows.filter((r) => r.status === 'Em Manutenção').length }, { label: 'Em stock', value: rows.filter((r) => r.status === 'Em Stock').length }, { label: 'Categorias', value: new Set(rows.map((r) => r.category)).size }]} onPreview={() => onOpenExport(buildExport())} />
+      ) : tab !== 'create' ? (
         <DataTable
           rows={rows}
           loading={loading}
@@ -206,7 +236,7 @@ export const AssetManagementModule: React.FC<{
 
       {/* Asset 360° & QR Code Modal */}
       {selected && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
@@ -425,9 +455,16 @@ export const CmdbModule: React.FC<{
     ? data.relationships.filter((r) => r.targetCiId === selectedCi.id || r.sourceCiId === selectedCi.id)
     : [];
 
+  const buildExport = (): DocumentExportPayload => ({
+          title: 'Inventário CMDB & Mapa de Dependências',
+          reference: `REL-CMDB-${new Date().toISOString().slice(0, 10)}`,
+          issuedBy: user.fullName,
+          columns: ['Código CI', 'Nome', 'Tipo', 'Criticidade', 'Responsável', 'Estado'],
+          rows: data.items.map((i) => [i.ciCode, i.name, i.ciType, i.criticality, i.ownerName, i.operationalStatus]),
+        });
+
   return (
     <ModuleFrame
-      moduleNumber="08"
       title="CMDB / Configuration Management"
       description="Configuration Items (CI), mapa interactivo de dependências e análise de impacto de alterações em sistemas críticos."
       kpis={[
@@ -443,17 +480,38 @@ export const CmdbModule: React.FC<{
       availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Adicionar CI"
       onCreateClick={() => setTab('create')}
-      onExportClick={() =>
-        onOpenExport({
-          title: 'Inventário CMDB & Mapa de Dependências',
-          reference: `REL-CMDB-${new Date().toISOString().slice(0, 10)}`,
-          issuedBy: user.fullName,
-          columns: ['Código CI', 'Nome', 'Tipo', 'Criticidade', 'Responsável', 'Estado'],
-          rows: data.items.map((i) => [i.ciCode, i.name, i.ciType, i.criticality, i.ownerName, i.operationalStatus]),
-        })
-      }
+      onExportClick={() => onOpenExport(buildExport())}
     >
-      {tab === 'create' ? (
+      {tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="CIs por tipo" className="lg:col-span-2" empty={!data.items.length}>
+            <BarChartBlock data={countBy(data.items, 'ciType')} bars={[{ key: 'value', label: 'CIs', color: '#6366f1' }]} />
+          </ChartCard>
+          <ChartCard title="Por criticidade" empty={!data.items.length}>
+            <DonutChartBlock data={countBy(data.items, 'criticality')} />
+          </ChartCard>
+          <ChartCard title="Estado operacional" empty={!data.items.length}>
+            <DonutChartBlock data={countBy(data.items, 'operationalStatus')} />
+          </ChartCard>
+          <ChartCard title="Por ambiente" empty={!data.items.length}>
+            <DonutChartBlock data={countBy(data.items, 'environment')} semantic={false} />
+          </ChartCard>
+          <ChartCard title="CIs com mais dependências" subtitle="Número de relações em que participam">
+            <RankList
+              data={data.items
+                .map((i) => ({ name: i.name, value: data.relationships.filter((r) => r.sourceCiId === i.id || r.targetCiId === i.id).length }))
+                .filter((d) => d.value)
+                .sort((a, b) => b.value - a.value)
+                .slice(0, 6)}
+            />
+          </ChartCard>
+          <ChartCard title="Tipos de relação" className="lg:col-span-2 xl:col-span-3" empty={!data.relationships.length}>
+            <BarChartBlock data={countBy(data.relationships, 'relationshipType')} horizontal bars={[{ key: 'value', label: 'Relações', color: '#0f172a' }]} height={180} />
+          </ChartCard>
+        </OverviewGrid>
+      ) : tab === 'reports' ? (
+        <ReportsPanel title='Inventário CMDB e dependências' description='Configuration Items com tipo, criticidade, responsável e estado operacional.' highlights={[{ label: 'CIs', value: data.items.length }, { label: 'Relacionamentos', value: data.relationships.length }, { label: 'Críticos', value: data.items.filter((i) => i.criticality === 'Crítica').length }, { label: 'Degradados', value: data.items.filter((i) => i.operationalStatus !== 'Operacional').length }]} onPreview={() => onOpenExport(buildExport())} />
+      ) : tab === 'create' ? (
         <form onSubmit={handleCreateCi} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Novo Configuration Item (CI)</h3>
           <input required placeholder="Nome do CI *" value={newCi.name} onChange={(e) => setNewCi({ ...newCi, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
@@ -620,7 +678,7 @@ export const KnowledgeBaseModule: React.FC<{
 }> = ({ user, onNotify, onOpenExport }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selected, setSelected] = useState<any | null>(null);
   const [form, setForm] = useState({ title: '', category: 'Sistemas e aplicações', tags: '', summary: '', content: '' });
 
@@ -677,9 +735,16 @@ export const KnowledgeBaseModule: React.FC<{
     }
   };
 
+  const buildExport = (): DocumentExportPayload => ({
+          title: 'Catálogo de Artigos — Base de Conhecimento',
+          reference: `REL-KB-${new Date().toISOString().slice(0, 10)}`,
+          issuedBy: user.fullName,
+          columns: ['Código', 'Título', 'Categoria', 'Versão', 'Autor', 'Estado'],
+          rows: rows.map((r) => [r.articleCode, r.title, r.category, r.version, r.authorName, r.editorialStatus]),
+        });
+
   return (
     <ModuleFrame
-      moduleNumber="09"
       title="Knowledge Base"
       description="Artigos técnicos, procedimentos operacionais padrão (SOP), guias de resolução e versionamento editorial."
       kpis={[
@@ -695,17 +760,35 @@ export const KnowledgeBaseModule: React.FC<{
       availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Artigo"
       onCreateClick={() => setTab('create')}
-      onExportClick={() =>
-        onOpenExport({
-          title: 'Catálogo de Artigos — Base de Conhecimento',
-          reference: `REL-KB-${new Date().toISOString().slice(0, 10)}`,
-          issuedBy: user.fullName,
-          columns: ['Código', 'Título', 'Categoria', 'Versão', 'Autor', 'Estado'],
-          rows: rows.map((r) => [r.articleCode, r.title, r.category, r.version, r.authorName, r.editorialStatus]),
-        })
-      }
+      onExportClick={() => onOpenExport(buildExport())}
     >
-      {tab === 'create' ? (
+      {tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Artigos por categoria" className="lg:col-span-2" empty={!rows.length}>
+            <BarChartBlock data={countBy(rows, 'category')} bars={[{ key: 'value', label: 'Artigos', color: '#0f172a' }]} />
+          </ChartCard>
+          <ChartCard title="Estado editorial" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'editorialStatus')} />
+          </ChartCard>
+          <ChartCard title="Artigos mais consultados">
+            <RankList data={[...rows].sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0)).slice(0, 6).map((r) => ({ name: r.title, value: r.viewsCount || 0 }))} />
+          </ChartCard>
+          <ChartCard title="Utilidade (avaliações)" empty={!rows.length}>
+            <DonutChartBlock
+              semantic={false}
+              data={[
+                { name: 'Útil', value: rows.reduce((s, r) => s + (r.helpfulCount || 0), 0) },
+                { name: 'Não útil', value: rows.reduce((s, r) => s + (r.notHelpfulCount || 0), 0) },
+              ].filter((d) => d.value)}
+            />
+          </ChartCard>
+          <ChartCard title="Nível de acesso" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'accessLevel')} semantic={false} />
+          </ChartCard>
+        </OverviewGrid>
+      ) : tab === 'reports' ? (
+        <ReportsPanel title='Relatório da base de conhecimento' description='Artigos, estado editorial, autoria, visualizações e avaliações de utilidade.' highlights={[{ label: 'Artigos', value: rows.length }, { label: 'Publicados', value: rows.filter((r) => r.editorialStatus === 'Publicado').length }, { label: 'Visualizações', value: rows.reduce((s, r) => s + (r.viewsCount || 0), 0) }, { label: 'Úteis', value: rows.reduce((s, r) => s + (r.helpfulCount || 0), 0) }]} onPreview={() => onOpenExport(buildExport())} />
+      ) : tab === 'create' ? (
         <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-3xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Publicar Artigo na Base de Conhecimento</h3>
           <input required placeholder="Título do artigo *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
@@ -751,7 +834,7 @@ export const KnowledgeBaseModule: React.FC<{
       )}
 
       {selected && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -822,7 +905,7 @@ export const ServiceCatalogModule: React.FC<{
 }> = ({ user, onNotify, onOpenExport, onRequestService }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selectedSrv, setSelectedSrv] = useState<any | null>(null);
   const [form, setForm] = useState({
     name: '',
@@ -861,9 +944,16 @@ export const ServiceCatalogModule: React.FC<{
     }
   };
 
+  const buildExport = (): DocumentExportPayload => ({
+          title: 'Catálogo Corporativo de Serviços de TI',
+          reference: `REL-CAT-${new Date().toISOString().slice(0, 10)}`,
+          issuedBy: user.fullName,
+          columns: ['Código', 'Serviço', 'Categoria', 'Criticidade', 'Disponibilidade', 'Responsável'],
+          rows: rows.map((r) => [r.code, r.name, r.category, r.criticality, r.availabilityHours, r.ownerName]),
+        });
+
   return (
     <ModuleFrame
-      moduleNumber="10"
       title="Service Catalog"
       description="Portfólio corporativo de serviços de TI organizados por categoria, criticidade, disponibilidade, SLA e aprovações."
       kpis={[
@@ -879,17 +969,29 @@ export const ServiceCatalogModule: React.FC<{
       availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Serviço"
       onCreateClick={() => setTab('create')}
-      onExportClick={() =>
-        onOpenExport({
-          title: 'Catálogo Corporativo de Serviços de TI',
-          reference: `REL-CAT-${new Date().toISOString().slice(0, 10)}`,
-          issuedBy: user.fullName,
-          columns: ['Código', 'Serviço', 'Categoria', 'Criticidade', 'Disponibilidade', 'Responsável'],
-          rows: rows.map((r) => [r.code, r.name, r.category, r.criticality, r.availabilityHours, r.ownerName]),
-        })
-      }
+      onExportClick={() => onOpenExport(buildExport())}
     >
-      {tab === 'create' ? (
+      {tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Serviços por categoria" className="lg:col-span-2" empty={!rows.length}>
+            <BarChartBlock data={countBy(rows, 'category')} bars={[{ key: 'value', label: 'Serviços', color: '#0f172a' }]} />
+          </ChartCard>
+          <ChartCard title="Por criticidade" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'criticality')} />
+          </ChartCard>
+          <ChartCard title="Estado de publicação" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'publicationStatus')} />
+          </ChartCard>
+          <ChartCard title="Horário de disponibilidade" empty={!rows.length}>
+            <BarChartBlock data={countBy(rows, 'availabilityHours', 6)} horizontal bars={[{ key: 'value', label: 'Serviços', color: '#6366f1' }]} />
+          </ChartCard>
+          <ChartCard title="Responsáveis de serviço">
+            <RankList data={countBy(rows, 'ownerName', 6)} />
+          </ChartCard>
+        </OverviewGrid>
+      ) : tab === 'reports' ? (
+        <ReportsPanel title='Catálogo de serviços de TI' description='Serviços publicados com categoria, responsável, criticidade, disponibilidade e necessidade de aprovação.' highlights={[{ label: 'Serviços', value: rows.length }, { label: 'Publicados', value: rows.filter((r) => r.publicationStatus === 'Publicado').length }, { label: 'Críticos', value: rows.filter((r) => r.criticality === 'Crítica').length }, { label: 'Com aprovação', value: rows.filter((r) => r.approvalRequired).length }]} onPreview={() => onOpenExport(buildExport())} />
+      ) : tab === 'create' ? (
         <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Registar Serviço no Catálogo</h3>
           <input required placeholder="Nome do Serviço *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
@@ -954,7 +1056,7 @@ export const ServiceCatalogModule: React.FC<{
       )}
 
       {selectedSrv && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>

@@ -5,11 +5,12 @@ import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
+import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, ReportsPanel, countBy } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
 
-// Module 11 (User & Access Management) lives in ./UserAccessModule.tsx
+// User & Access Management: ./UserAccessModule.tsx · Contracts & Vendors: ./ContractsVendorsModule.tsx
 
 
 // ============================================================================
@@ -22,7 +23,7 @@ export const ItOperationsModule: React.FC<{
 }> = ({ user, onNotify, onOpenExport }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
+  const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selectedOp, setSelectedOp] = useState<any | null>(null);
   const [opNote, setOpNote] = useState('');
   const [form, setForm] = useState({ targetName: '', targetType: 'Servidor', maintenanceWindow: 'Domingos 02:00–04:00 WAT' });
@@ -74,9 +75,16 @@ export const ItOperationsModule: React.FC<{
     }
   };
 
+  const buildExport = (): DocumentExportPayload => ({
+          title: 'Relatório de Operações de TI & Disponibilidade',
+          reference: `REL-OPS-${new Date().toISOString().slice(0, 10)}`,
+          issuedBy: user.fullName,
+          columns: ['Código', 'Infra-estrutura', 'Tipo', 'Uptime %', 'CPU %', 'Memória %', 'Latência', 'Estado'],
+          rows: rows.map((r) => [r.checkCode, r.targetName, r.targetType, r.availabilityPct, r.cpuLoad, r.memoryLoad, `${r.latencyMs}ms`, r.status]),
+        });
+
   return (
     <ModuleFrame
-      moduleNumber="12"
       title="IT Operations Management"
       description="Monitorização operacional de servidores, aplicações, redes, capacidade, desempenho e janelas de manutenção."
       alerts={
@@ -97,17 +105,35 @@ export const ItOperationsModule: React.FC<{
       availableTabs={['overview', 'records', 'create', 'reports']}
       createLabel="Novo Componente"
       onCreateClick={() => setTab('create')}
-      onExportClick={() =>
-        onOpenExport({
-          title: 'Relatório de Operações de TI & Disponibilidade',
-          reference: `REL-OPS-${new Date().toISOString().slice(0, 10)}`,
-          issuedBy: user.fullName,
-          columns: ['Código', 'Infra-estrutura', 'Tipo', 'Uptime %', 'CPU %', 'Memória %', 'Latência', 'Estado'],
-          rows: rows.map((r) => [r.checkCode, r.targetName, r.targetType, r.availabilityPct, r.cpuLoad, r.memoryLoad, `${r.latencyMs}ms`, r.status]),
-        })
-      }
+      onExportClick={() => onOpenExport(buildExport())}
     >
-      {tab === 'create' ? (
+      {tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Estado dos componentes" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'status')} />
+          </ChartCard>
+          <ChartCard title="CPU e memória por componente" subtitle="% de utilização" className="lg:col-span-2" empty={!rows.length}>
+            <BarChartBlock
+              data={rows.slice(0, 10).map((r) => ({ name: r.checkCode, CPU: r.cpuLoad, Memória: r.memoryLoad }))}
+              bars={[
+                { key: 'CPU', label: 'CPU %', color: '#0f172a' },
+                { key: 'Memória', label: 'Memória %', color: '#f59e0b' },
+              ]}
+            />
+          </ChartCard>
+          <ChartCard title="Componentes por tipo" empty={!rows.length}>
+            <DonutChartBlock data={countBy(rows, 'targetType')} semantic={false} />
+          </ChartCard>
+          <ChartCard title="Disponibilidade mais baixa" subtitle="% uptime">
+            <RankList data={[...rows].sort((a, b) => Number(a.availabilityPct) - Number(b.availabilityPct)).slice(0, 6).map((r) => ({ name: r.targetName, value: Number(r.availabilityPct) }))} format={(v) => `${v.toFixed(2)}%`} />
+          </ChartCard>
+          <ChartCard title="Latência por componente" subtitle="ms" empty={!rows.length}>
+            <BarChartBlock horizontal data={[...rows].sort((a, b) => b.latencyMs - a.latencyMs).slice(0, 6).map((r) => ({ name: r.targetName, value: r.latencyMs }))} bars={[{ key: 'value', label: 'Latência (ms)', color: '#6366f1' }]} />
+          </ChartCard>
+        </OverviewGrid>
+      ) : tab === 'reports' ? (
+        <ReportsPanel title='Relatório de operações e disponibilidade' description='Componentes monitorizados com disponibilidade, CPU, memória, latência e estado.' highlights={[{ label: 'Componentes', value: rows.length }, { label: 'Operacionais', value: rows.filter((r) => r.status === 'Operacional').length }, { label: 'Degradados', value: rows.filter((r) => r.status !== 'Operacional').length }, { label: 'Uptime médio', value: rows.length ? `${(rows.reduce((s, r) => s + Number(r.availabilityPct), 0) / rows.length).toFixed(2)}%` : '—' }]} onPreview={() => onOpenExport(buildExport())} />
+      ) : tab === 'create' ? (
         <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Registar Monitorização de Infra-estrutura</h3>
           <input required placeholder="Nome do Servidor / Serviço *" value={form.targetName} onChange={(e) => setForm({ ...form, targetName: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
@@ -147,7 +173,7 @@ export const ItOperationsModule: React.FC<{
       )}
 
       {selectedOp && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
@@ -195,249 +221,6 @@ export const ItOperationsModule: React.FC<{
                     Marcar {st}
                   </button>
                 ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </ModuleFrame>
-  );
-};
-
-// ============================================================================
-// MODULE 13 — CONTRACT & VENDOR MANAGEMENT
-// ============================================================================
-export const ContractsVendorsModule: React.FC<{
-  user: AuthUser;
-  onNotify: NotifyFn;
-  onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, onNotify, onOpenExport }) => {
-  const [data, setData] = useState<{ vendors: any[]; contracts: any[] }>({ vendors: [], contracts: [] });
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
-  const [selectedContract, setSelectedContract] = useState<any | null>(null);
-  const [vendorForm, setVendorForm] = useState({ name: '', taxId: '', category: 'Serviços TI', contactName: '', contactEmail: '' });
-  const [contractForm, setContractForm] = useState({
-    vendorId: '',
-    title: '',
-    servicesCovered: '',
-    contractValue: '10000000',
-    currency: 'AOA',
-    endDate: '2027-12-31',
-  });
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch<any>('/api/contracts-vendors');
-      setData(res);
-      if (res.vendors.length && !contractForm.vendorId) {
-        setContractForm((f) => ({ ...f, vendorId: String(res.vendors[0].id) }));
-      }
-    } catch (e: any) {
-      onNotify('error', 'Erro ao carregar contratos e fornecedores', e.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  const handleCreateContract = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/contracts', { method: 'POST', body: JSON.stringify(contractForm) });
-      onNotify('success', 'Contrato registado');
-      setContractForm({ ...contractForm, title: '', servicesCovered: '' });
-      setTab('records');
-      load();
-    } catch (e: any) {
-      onNotify('error', 'Erro ao registar contrato', e.message);
-    }
-  };
-
-  const handleCreateVendor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/vendors', { method: 'POST', body: JSON.stringify(vendorForm) });
-      onNotify('success', 'Fornecedor registado no directório');
-      setVendorForm({ name: '', taxId: '', category: 'Serviços TI', contactName: '', contactEmail: '' });
-      load();
-    } catch (e: any) {
-      onNotify('error', 'Erro ao registar fornecedor', e.message);
-    }
-  };
-
-  const handleUpdateContract = async (id: number, status: string, endDate?: string) => {
-    try {
-      const up = await apiFetch(`/api/contracts/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status, ...(endDate ? { endDate } : {}) }),
-      });
-      setSelectedContract(up);
-      onNotify('success', `Contrato actualizado para "${status}"`);
-      load();
-    } catch (e: any) {
-      onNotify('error', 'Erro ao actualizar contrato', e.message);
-    }
-  };
-
-  return (
-    <ModuleFrame
-      moduleNumber="13"
-      title="Contract & Vendor Management"
-      description="Cadastro de fornecedores tecnológicos, contratos, valores, vigências, renovações, SLA contratuais e alertas de vencimento."
-      alerts={
-        data.contracts.some((c) => c.status === 'A Vencer')
-          ? [{ label: `${data.contracts.filter((c) => c.status === 'A Vencer').length} contrato(s) próximo(s) do vencimento`, severity: 'warning' }]
-          : []
-      }
-      kpis={[
-        { label: 'Fornecedores', value: data.vendors.length },
-        { label: 'Contratos', value: data.contracts.length },
-        { label: 'Vigentes', value: data.contracts.filter((c) => c.status === 'Vigente').length, tone: 'emerald' },
-        { label: 'A Vencer', value: data.contracts.filter((c) => c.status === 'A Vencer').length, tone: 'amber' },
-        { label: 'Expirados', value: data.contracts.filter((c) => c.status === 'Expirado').length, tone: 'red' },
-        { label: 'Score Médio Forn.', value: data.vendors.length ? `${Math.round(data.vendors.reduce((s, v) => s + v.performanceScore, 0) / data.vendors.length)}%` : '—', tone: 'indigo' },
-      ]}
-      activeTab={tab}
-      onTabChange={setTab}
-      availableTabs={['overview', 'records', 'create', 'reports']}
-      createLabel="Novo Contrato"
-      onCreateClick={() => setTab('create')}
-      onExportClick={() =>
-        onOpenExport({
-          title: 'Relatório de Contratos & Fornecedores Tecnológicos',
-          reference: `REL-CTR-${new Date().toISOString().slice(0, 10)}`,
-          issuedBy: user.fullName,
-          columns: ['Código', 'Título', 'Fornecedor', 'Valor', 'Vigência Fim', 'SLA', 'Estado'],
-          rows: data.contracts.map((c) => [
-            c.contractCode,
-            c.title,
-            data.vendors.find((v) => v.id === c.vendorId)?.name || '—',
-            formatCurrency(c.contractValue, c.currency),
-            c.endDate,
-            c.contractualSla,
-            c.status,
-          ]),
-        })
-      }
-    >
-      {tab === 'create' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form onSubmit={handleCreateContract} className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">Registar Novo Contrato Tecnológico</h3>
-            <select value={contractForm.vendorId} onChange={(e) => setContractForm({ ...contractForm, vendorId: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-              {data.vendors.map((v) => <option key={v.id} value={v.id}>{v.code} — {v.name}</option>)}
-            </select>
-            <input required placeholder="Título do Contrato *" value={contractForm.title} onChange={(e) => setContractForm({ ...contractForm, title: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-            <input placeholder="Serviços Abrangidos" value={contractForm.servicesCovered} onChange={(e) => setContractForm({ ...contractForm, servicesCovered: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-            <div className="grid grid-cols-3 gap-3">
-              <input type="number" placeholder="Valor" value={contractForm.contractValue} onChange={(e) => setContractForm({ ...contractForm, contractValue: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-              <select value={contractForm.currency} onChange={(e) => setContractForm({ ...contractForm, currency: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                <option value="AOA">AOA</option>
-                <option value="USD">USD</option>
-                <option value="EUR">EUR</option>
-              </select>
-              <input type="date" value={contractForm.endDate} onChange={(e) => setContractForm({ ...contractForm, endDate: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-            </div>
-            <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Guardar Contrato</button>
-          </form>
-
-          <form onSubmit={handleCreateVendor} className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">Cadastrar Novo Fornecedor</h3>
-            <input required placeholder="Nome / Razão Social *" value={vendorForm.name} onChange={(e) => setVendorForm({ ...vendorForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-            <div className="grid grid-cols-2 gap-3">
-              <input placeholder="NIF" value={vendorForm.taxId} onChange={(e) => setVendorForm({ ...vendorForm, taxId: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-              <input placeholder="Categoria" value={vendorForm.category} onChange={(e) => setVendorForm({ ...vendorForm, category: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-              <input placeholder="Pessoa de Contacto" value={vendorForm.contactName} onChange={(e) => setVendorForm({ ...vendorForm, contactName: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-              <input type="email" placeholder="Email de Contacto" value={vendorForm.contactEmail} onChange={(e) => setVendorForm({ ...vendorForm, contactEmail: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-            </div>
-            <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Registar Fornecedor</button>
-          </form>
-        </div>
-      ) : tab === 'overview' ? (
-        <DataTable
-          rows={data.vendors}
-          loading={loading}
-          columns={[
-            { key: 'code', label: 'Código', render: (v) => <span className="font-mono font-bold">{v.code}</span> },
-            { key: 'name', label: 'Fornecedor', render: (v) => <span className="font-semibold">{v.name}</span> },
-            { key: 'cat', label: 'Categoria', render: (v) => v.category },
-            { key: 'contact', label: 'Contacto', render: (v) => `${v.contactName} (${v.contactEmail})` },
-            { key: 'score', label: 'Avaliação', align: 'right', render: (v) => `${v.performanceScore}/100` },
-            { key: 'status', label: 'Estado', render: (v) => <StatusTag value={v.status} /> },
-          ]}
-          searchFilter={(v, q) => v.name.toLowerCase().includes(q) || v.code.toLowerCase().includes(q)}
-        />
-      ) : (
-        <DataTable
-          rows={data.contracts}
-          loading={loading}
-          columns={[
-            { key: 'code', label: 'Contrato', render: (c) => <span className="font-mono font-bold">{c.contractCode}</span> },
-            {
-              key: 'title',
-              label: 'Objecto & Fornecedor',
-              render: (c) => (
-                <div>
-                  <p className="font-semibold text-slate-900">{c.title}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {data.vendors.find((v) => v.id === c.vendorId)?.name || '—'} · SLA: {c.contractualSla}
-                  </p>
-                </div>
-              ),
-            },
-            { key: 'val', label: 'Valor', align: 'right', render: (c) => formatCurrency(c.contractValue, c.currency) },
-            { key: 'end', label: 'Vencimento', render: (c) => <span className="font-mono text-xs">{c.endDate}</span> },
-            { key: 'status', label: 'Estado', render: (c) => <StatusTag value={c.status} /> },
-          ]}
-          searchFilter={(c, q) => c.contractCode.toLowerCase().includes(q) || c.title.toLowerCase().includes(q)}
-          onRowClick={(c) => setSelectedContract(c)}
-        />
-      )}
-
-      {selectedContract && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div>
-                <p className="text-xs font-mono text-amber-400">{selectedContract.contractCode}</p>
-                <h3 className="text-base font-bold">{selectedContract.title}</h3>
-              </div>
-              <button type="button" onClick={() => setSelectedContract(null)}><X className="w-5 h-5" /></button>
-            </div>
-            <div className="p-6 space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <p><strong>Valor:</strong> {formatCurrency(selectedContract.contractValue, selectedContract.currency)}</p>
-                <p><strong>Vencimento:</strong> <span className="font-mono">{selectedContract.endDate}</span></p>
-                <p><strong>SLA:</strong> {selectedContract.contractualSla}</p>
-                <p><strong>Estado:</strong> <StatusTag value={selectedContract.status} /></p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleUpdateContract(selectedContract.id, 'Vigente', '2028-12-31')}
-                  className="px-3.5 py-2 rounded-lg bg-emerald-700 text-white font-semibold"
-                >
-                  Renovar (+1 Ano / Vigente)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleUpdateContract(selectedContract.id, 'A Vencer')}
-                  className="px-3.5 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 font-semibold"
-                >
-                  Marcar A Vencer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleUpdateContract(selectedContract.id, 'Expirado')}
-                  className="px-3.5 py-2 rounded-lg border border-red-200 bg-red-50 text-red-800 font-semibold"
-                >
-                  Encerrar / Expirado
-                </button>
               </div>
             </div>
           </div>

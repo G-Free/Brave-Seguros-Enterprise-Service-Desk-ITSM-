@@ -18,6 +18,7 @@ import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser, LookupsData } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataColumn, DataTable } from '../components/DataTable';
+import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, TrendChartBlock, countBy, perMonth } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 import { RecordDocuments } from '../components/RecordDocuments';
 
@@ -442,7 +443,6 @@ export const ServiceDeskModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="01"
       title="Service Desk / Central de Atendimento"
       description="Gestão centralizada de incidentes, pedidos de serviço, filas de atendimento, matriz automática de prioridade e ciclo de vida ITIL 4."
       alerts={[
@@ -468,9 +468,8 @@ export const ServiceDeskModule: React.FC<{
       onCreateClick={() => setTab('create')}
       onExportClick={openListExport}
     >
-      {(tab === 'records' || tab === 'overview') && (
+      {tab === 'overview' && (
         <div className="space-y-4">
-          {tab === 'overview' && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {['Service Desk N1', 'Suporte Especializado N2', 'Engenharia & Sistemas N3'].map((grp) => {
                 const count = rows.filter(
@@ -487,8 +486,28 @@ export const ServiceDeskModule: React.FC<{
                 );
               })}
             </div>
-          )}
+          <OverviewGrid>
+            <ChartCard title="Tickets abertos por mês" subtitle="Últimos 6 meses" className="lg:col-span-2">
+              <TrendChartBlock data={perMonth(rows, (r) => r.createdAt)} label="Tickets" />
+            </ChartCard>
+            <ChartCard title="Por estado" empty={!rows.length}>
+              <DonutChartBlock data={countBy(rows, 'status')} />
+            </ChartCard>
+            <ChartCard title="Por prioridade" empty={!rows.length}>
+              <BarChartBlock data={countBy(rows, 'priority')} semantic bars={[{ key: 'value', label: 'Tickets' }]} />
+            </ChartCard>
+            <ChartCard title="Incidente vs pedido" empty={!rows.length}>
+              <DonutChartBlock data={countBy(rows, 'type')} semantic={false} />
+            </ChartCard>
+            <ChartCard title="Categorias mais frequentes">
+              <RankList data={countBy(rows, 'category', 6)} />
+            </ChartCard>
+          </OverviewGrid>
+        </div>
+      )}
 
+      {tab === 'records' && (
+        <div className="space-y-4">
           <DataTable
             rows={rows}
             columns={columns}
@@ -826,7 +845,7 @@ export const ServiceDeskModule: React.FC<{
 
       {/* 360° Ticket Dossier Modal */}
       {(selectedDossier || dossierLoading) && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
             {dossierLoading || !selectedDossier ? (
               <div className="p-10 text-center text-sm text-slate-600">

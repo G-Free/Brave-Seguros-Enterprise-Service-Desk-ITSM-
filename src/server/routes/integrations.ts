@@ -38,6 +38,7 @@ import {
   nextSeq,
   timingSafeSecretEqual,
   resolveBearerToken,
+  notifyModuleTeam,
 } from './shared.ts';
 import type { AuthRequest } from './shared.ts';
 
@@ -377,7 +378,7 @@ router.post('/integrations-hub/outbound-dispatch', validate('POST /integrations-
           requestCode: targetReqCode,
           requestType: 'Teste de Integração Bidireccional',
           requesterName: req.authUser!.fullName,
-          details: { Origem: 'Módulo 19 — Comunicação Service Desk & Email', Prioridade: 'Normal' },
+          details: { Origem: 'Integrações — Comunicação Service Desk & Email', Prioridade: 'Normal' },
         },
       };
     }
@@ -579,14 +580,13 @@ router.post('/integrations/inbound-request', validate('POST /integrations/inboun
       })
       .returning();
 
-    await db.insert(notifications).values({
+    await notifyModuleTeam('service-requests', {
       channel: 'Webhook Externo',
       eventType: 'Pedido Recebido (Service Desk Externo)',
       title: `Novo pedido externo ${created.requestCode}`,
       message: `${formData['Sistema Parceiro']} submeteu "${title}" (Ref: ${formData['Referência Externa']}).`,
       linkModule: 'service-requests',
       linkEntityId: created.requestCode,
-      isRead: false,
     });
 
     await recordAuditLog({
@@ -622,7 +622,7 @@ router.post('/integrations/inbound-email', validate('POST /integrations/inbound-
       return res.status(401).json({ error: 'Chave X-MailGateway-Key ou token corporativo inválido.' });
     }
     if (!cfg.inboundEnabled && !authCheck.actorId) {
-      return res.status(503).json({ error: 'Recepção de email desactivada no Módulo 19.' });
+      return res.status(503).json({ error: 'Recepção de email desactivada em Integrações & Comunicação.' });
     }
     const b = req.body as {
       rawMime?: string;

@@ -49,7 +49,7 @@ aiRouter.post('/triage', validate('POST /triage'), requireAuth, requirePermissio
       .where(eq(knowledgeArticles.editorialStatus, 'Publicado'))
       .limit(15);
 
-    const prompt = `Analisa esta solicitação de Service Desk da Brave Seguros (em Português):
+    const prompt = `Analisa esta solicitação de Service Desk da BRAVE (em Português):
 Título: ${title || ''}
 Descrição: ${description || ''}
 
@@ -66,7 +66,7 @@ Devolve uma recomendação estruturada de triagem ITIL 4. Lembra-te: nunca execu
       contents: prompt,
       config: {
         systemInstruction:
-          'És o Assistente ITIL 4 da Brave Seguros. Respondes em Português corporativo (AO/PT), de forma objectiva e precisa.',
+          'És o Assistente ITIL 4 da BRAVE. Respondes em Português corporativo (AO/PT), de forma objectiva e precisa.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -118,7 +118,7 @@ aiRouter.post('/rca', validate('POST /rca'), requireAuth, requirePermission('ai-
 
     const response = await ai.models.generateContent({
       model: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
-      contents: `Ajuda na análise de causa-raiz (5 Porquês e plano de remediação) para o seguinte problema/incidente da Brave Seguros:\nTítulo: ${title}\nDescrição: ${description}\nContexto adicional: ${context || 'N/A'}`,
+      contents: `Ajuda na análise de causa-raiz (5 Porquês e plano de remediação) para o seguinte problema/incidente da BRAVE:\nTítulo: ${title}\nDescrição: ${description}\nContexto adicional: ${context || 'N/A'}`,
       config: {
         systemInstruction: 'Responde em Português com rigor técnico ITIL 4.',
         responseMimeType: 'application/json',
@@ -216,7 +216,7 @@ aiRouter.post('/chat', validate('POST /chat'), requireAuth, requirePermission('a
         ? allTickets.filter((t) => t.departmentId === user.departmentId)
         : allTickets;
 
-    const systemContext = `És o Assistente Inteligente do BRAVE Enterprise Service Desk (ITSM), plataforma ITSM da Brave Seguros.
+    const systemContext = `És o Assistente Inteligente do BRAVE Enterprise Service Desk (ITSM), plataforma ITSM da BRAVE.
 Utilizador autenticado: ${user.fullName} (${user.roleName}, Departamento: ${user.departmentName}, Âmbito RBAC: ${user.dataScope}).
 
 REGRAS ESTRITAS DE SEGURANÇA E GOVERNANÇA:

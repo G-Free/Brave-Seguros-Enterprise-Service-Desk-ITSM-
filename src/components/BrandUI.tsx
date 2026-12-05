@@ -32,7 +32,6 @@ export const BraveLogo: React.FC<{ size?: number; inverted?: boolean }> = ({ siz
 );
 
 /** @deprecated use BraveLogo */
-export const BraveSegurosLogo = BraveLogo;
 
 /** Logo + "BRAVE / Enterprise Service Desk (ITSM)" lockup. */
 export const BraveWordmark: React.FC<{ size?: number; inverted?: boolean; compact?: boolean; className?: string }> = ({

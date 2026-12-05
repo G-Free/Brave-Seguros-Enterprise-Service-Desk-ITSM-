@@ -24,8 +24,29 @@ const CATEGORY_HINTS: Record<string, string> = {
   Autorização: 'Despacho, aprovação ou parecer formal',
   Evidência: 'Capturas de ecrã, relatórios, fotografias',
   Outro: 'Outro documento de suporte',
+  'Contrato assinado': 'Contrato digitalizado com assinaturas',
+  Adenda: 'Adenda ou aditamento ao contrato',
+  Proposta: 'Proposta técnica/comercial recebida',
+  Factura: 'Factura ou factura-proforma',
+  'Nota de encomenda': 'Nota de encomenda / requisição',
+  'Comprovativo de pagamento': 'Comprovativo de transferência ou pagamento',
+  'Certidão / Alvará': 'Documentos legais do fornecedor',
+  Certificado: 'Certificado de conclusão ou certificação obtida',
+  'Lista de presenças': 'Folha de presenças assinada',
+  Programa: 'Programa / conteúdo programático',
 };
-const UPLOAD_CATEGORIES = ['Ficha assinada', 'Comprovativo de email', 'Autorização', 'Evidência', 'Outro'];
+const FICHA_CATEGORIES = ['Ficha assinada', 'Comprovativo de email', 'Autorização', 'Evidência', 'Outro'];
+
+export type DocEntityType = FichaKind | 'financial_record' | 'contract' | 'vendor' | 'training';
+const FICHA_TYPES: DocEntityType[] = ['ticket', 'incident', 'service_request', 'change'];
+
+/** Upload categories per kind of record (the server accepts the union). */
+const CATEGORIES_BY_TYPE: Partial<Record<DocEntityType, string[]>> = {
+  financial_record: ['Factura', 'Contrato assinado', 'Nota de encomenda', 'Comprovativo de pagamento', 'Proposta', 'Autorização', 'Comprovativo de email', 'Outro'],
+  contract: ['Contrato assinado', 'Adenda', 'Proposta', 'Factura', 'Autorização', 'Comprovativo de email', 'Outro'],
+  vendor: ['Proposta', 'Certidão / Alvará', 'Contrato assinado', 'Comprovativo de email', 'Outro'],
+  training: ['Certificado', 'Lista de presenças', 'Programa', 'Factura', 'Proposta', 'Outro'],
+};
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.eml,.msg,.docx,.xlsx,.txt';
 const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -38,14 +59,18 @@ type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: strin
  * email proofs and evidence, list/download/remove. Access is enforced by the API.
  */
 export const RecordDocuments: React.FC<{
-  entityType: FichaKind;
+  entityType: DocEntityType;
   record: Record<string, any> & { id: number };
   user: AuthUser;
   onNotify: NotifyFn;
   tone?: 'light' | 'dark';
-}> = ({ entityType, record, user, onNotify, tone = 'light' }) => {
+  title?: string;
+  onChanged?: (count: number) => void;
+}> = ({ entityType, record, user, onNotify, tone = 'light', title, onChanged }) => {
+  const hasFicha = FICHA_TYPES.includes(entityType);
+  const uploadCategories = CATEGORIES_BY_TYPE[entityType] || FICHA_CATEGORIES;
   const [items, setItems] = useState<Attachment[] | null>(null);
-  const [category, setCategory] = useState('Ficha assinada');
+  const [category, setCategory] = useState(uploadCategories[0]);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const dark = tone === 'dark';
@@ -54,6 +79,7 @@ export const RecordDocuments: React.FC<{
     try {
       const res = await apiFetch<{ attachments: Attachment[] }>(`/api/attachments?entityType=${entityType}&entityId=${record.id}`);
       setItems(res.attachments);
+      onChanged?.(res.attachments.length);
     } catch {
       setItems([]);
     }
@@ -119,13 +145,14 @@ export const RecordDocuments: React.FC<{
   const ficha = async () => {
     try {
       const { downloadFicha } = await import('../lib/fichas');
-      await downloadFicha(entityType, record, user.fullName);
+      await downloadFicha(entityType as FichaKind, record, user.fullName);
     } catch (e: any) {
       onNotify('error', 'Erro ao gerar ficha', e.message);
     }
   };
 
   const signed = items?.filter((a) => a.category === 'Ficha assinada' || a.category === 'Autorização') || [];
+  const contractDoc = items?.find((a) => a.category === 'Contrato assinado');
   const box = dark ? 'bg-slate-800/60 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-800';
   const muted = dark ? 'text-slate-400' : 'text-slate-500';
   const btn = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-semibold ${dark ? 'border-slate-600 hover:bg-slate-700' : 'border-slate-200 hover:bg-slate-50'}`;
@@ -134,15 +161,23 @@ export const RecordDocuments: React.FC<{
     <section className={`rounded-xl border p-3.5 space-y-3 ${box}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-xs font-bold flex items-center gap-1.5">
-          <Paperclip className="w-3.5 h-3.5" /> Documentos & autorizações
+          <Paperclip className="w-3.5 h-3.5" /> {title || (hasFicha ? 'Documentos & autorizações' : 'Documentos anexos')}
           {items && <span className={`font-normal ${muted}`}>({items.length})</span>}
         </h4>
-        <button type="button" onClick={ficha} className={btn}>
-          <FileDown className="w-3.5 h-3.5" /> Descarregar ficha
-        </button>
+        {hasFicha && (
+          <button type="button" onClick={ficha} className={btn}>
+            <FileDown className="w-3.5 h-3.5" /> Descarregar ficha
+          </button>
+        )}
       </div>
 
-      {signed.length > 0 ? (
+      {!hasFicha ? (
+        contractDoc ? (
+          <p className="text-[11px] flex items-center gap-1.5 text-emerald-600">
+            <CheckCircle2 className="w-3.5 h-3.5" /> Contrato carregado: {contractDoc.fileName}
+          </p>
+        ) : null
+      ) : signed.length > 0 ? (
         <p className="text-[11px] flex items-center gap-1.5 text-emerald-600">
           <CheckCircle2 className="w-3.5 h-3.5" /> Ficha/autorização carregada por {signed[0].uploadedByName} em {formatDateTimePt(signed[0].createdAt)}
         </p>
@@ -152,7 +187,7 @@ export const RecordDocuments: React.FC<{
 
       <div className="flex flex-wrap items-center gap-2">
         <select value={category} onChange={(e) => setCategory(e.target.value)} className={`px-2 py-1.5 rounded-lg border text-[11px] ${dark ? 'bg-slate-900 border-slate-600' : 'bg-white border-slate-200'}`} aria-label="Categoria do documento">
-          {UPLOAD_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          {uploadCategories.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
         <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={`${btn} ${dark ? 'bg-amber-500/10' : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'}`}>

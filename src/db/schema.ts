@@ -131,8 +131,16 @@ export const vendors = pgTable('vendors', {
   contactEmail: text('contact_email').notNull(),
   contactPhone: text('contact_phone').notNull(),
   performanceScore: integer('performance_score').notNull().default(90),
+  // Activo | Proposta recebida | Em avaliação | Não seleccionado | Inactivo
   status: text('status').notNull().default('Activo'),
   notes: text('notes').default(''),
+  website: text('website').notNull().default(''),
+  address: text('address').notNull().default(''),
+  proposalSubject: text('proposal_subject').notNull().default(''),
+  proposalDate: text('proposal_date').notNull().default(''),
+  proposalValue: numeric('proposal_value', { precision: 15, scale: 2 }),
+  proposalCurrency: text('proposal_currency').notNull().default('AOA'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -445,12 +453,16 @@ export const financialRecords = pgTable('financial_records', {
   serviceId: integer('service_id').references(() => serviceCatalog.id),
   assetId: integer('asset_id').references(() => assets.id),
   vendorId: integer('vendor_id').references(() => vendors.id),
+  contractId: integer('contract_id').references(() => contracts.id),
   budgetAmount: numeric('budget_amount', { precision: 15, scale: 2 }).notNull(),
   actualAmount: numeric('actual_amount', { precision: 15, scale: 2 }).notNull(),
   currency: text('currency').notNull().default('AOA'),
   fiscalPeriod: text('fiscal_period').notNull().default('2026-Q4'),
   roiPercent: numeric('roi_percent', { precision: 6, scale: 2 }).default('0'),
   varianceNotes: text('variance_notes').default(''),
+  status: text('status').notNull().default('Aprovado'), // Planeado | Aprovado | Em execução | Pago | Cancelado
+  invoiceRef: text('invoice_ref').notNull().default(''),
+  createdById: integer('created_by_id').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -680,4 +692,47 @@ export const emailMessages = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [uniqueIndex('email_messages_dir_msgid_uq').on(t.direction, t.messageId), index('email_messages_from_idx').on(t.fromEmail, t.createdAt)]
+);
+
+
+// Training control for the IT area: courses/actions and their participants.
+export const trainings = pgTable('trainings', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  title: text('title').notNull(),
+  area: text('area').notNull().default('Infra-estrutura'),
+  objective: text('objective').notNull().default(''),
+  provider: text('provider').notNull().default(''),
+  vendorId: integer('vendor_id').references(() => vendors.id),
+  departmentId: integer('department_id').references(() => departments.id),
+  modality: text('modality').notNull().default('Presencial'), // Presencial | Online | Híbrido | E-learning
+  location: text('location').notNull().default(''),
+  startDate: text('start_date').notNull().default(''),
+  endDate: text('end_date').notNull().default(''),
+  hours: numeric('hours', { precision: 7, scale: 1 }).notNull().default('0'),
+  cost: numeric('cost', { precision: 15, scale: 2 }).notNull().default('0'),
+  currency: text('currency').notNull().default('AOA'),
+  capacity: integer('capacity').notNull().default(0),
+  certification: text('certification').notNull().default(''),
+  status: text('status').notNull().default('Planeada'), // Planeada | Inscrições | Em curso | Concluída | Cancelada
+  createdById: integer('created_by_id').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const trainingParticipants = pgTable(
+  'training_participants',
+  {
+    id: serial('id').primaryKey(),
+    trainingId: integer('training_id').references(() => trainings.id, { onDelete: 'cascade' }).notNull(),
+    userId: integer('user_id').references(() => users.id),
+    participantName: text('participant_name').notNull(),
+    attendance: text('attendance').notNull().default('Inscrito'), // Inscrito | Presente | Faltou | Concluiu | Desistiu
+    score: numeric('score', { precision: 5, scale: 1 }),
+    certificateCode: text('certificate_code').notNull().default(''),
+    certificateExpiry: text('certificate_expiry').notNull().default(''),
+    notes: text('notes').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('training_participants_training_idx').on(t.trainingId), index('training_participants_user_idx').on(t.userId)]
 );

@@ -18,6 +18,7 @@ import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser, MODULES_CATALOG } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
+import { BarChartBlock, ChartCard, DonutChartBlock, countBy } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
@@ -75,7 +76,7 @@ const SCOPE_LABELS: Record<string, string> = {
   own: 'Próprios registos', team: 'Equipa', department: 'Departamento', all: 'Toda a organização',
 };
 const PERMISSION_MODULES = [
-  ...MODULES_CATALOG.map((m) => ({ id: m.id, label: `${m.number} · ${m.shortTitle}` })),
+  ...MODULES_CATALOG.map((m) => ({ id: m.id, label: m.shortTitle })),
   { id: 'ai-assistant', label: 'IA · Assistente Inteligente' },
 ].filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i);
 
@@ -148,7 +149,6 @@ export const UserAccessModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="11"
       title="Gestão de Utilizadores & Acessos"
       description="Contas de acesso à plataforma: criação, perfil, perfis RBAC, estado, palavras-passe, MFA, sessões e auditoria. Só entra quem o administrador criar."
       alerts={[
@@ -318,6 +318,25 @@ const Overview: React.FC<{
         <h3 className="text-sm font-bold text-slate-900 mb-3">Utilizadores por departamento</h3>
         <Bars items={byDept} />
       </div>
+      <ChartCard title="Estado das contas" empty={!data.users.length}>
+        <DonutChartBlock data={countBy(data.users, (u) => (isLocked(u) ? 'Bloqueado' : u.status))} />
+      </ChartCard>
+      <ChartCard title="Segurança de acesso" subtitle="Contas activas">
+        <BarChartBlock
+          horizontal
+          height={200}
+          data={[
+            { name: 'Com MFA', value: data.users.filter((u) => u.status === 'Activo' && u.mfaEnabled).length },
+            { name: 'Sem MFA', value: data.users.filter((u) => u.status === 'Activo' && !u.mfaEnabled).length },
+            { name: 'Troca pendente', value: data.users.filter((u) => u.status === 'Activo' && u.mustChangePassword).length },
+            { name: 'Sem acesso 30d', value: stats.neverOrStale || 0 },
+          ]}
+          bars={[{ key: 'value', label: 'Contas', color: '#0f172a' }]}
+        />
+      </ChartCard>
+      <ChartCard title="Âmbito de dados dos perfis" empty={!data.roles.length}>
+        <DonutChartBlock semantic={false} data={countBy(data.roles.filter((r) => r.userCount > 0), (r) => ({ all: 'Global', department: 'Departamento', team: 'Equipa', own: 'Próprio' } as Record<string, string>)[r.dataScope] || r.dataScope)} />
+      </ChartCard>
       <div className="bg-white rounded-2xl border border-slate-200 p-5">
         <h3 className="text-sm font-bold text-slate-900 mb-1">Requer atenção</h3>
         <p className="text-[11px] text-slate-500 mb-3">
@@ -511,8 +530,8 @@ const UserDrawer: React.FC<{
     });
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/30" onClick={onClose}>
-      <aside className="w-full max-w-xl h-full bg-white shadow-2xl overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={onClose}>
+      <aside role="dialog" aria-modal="true" className="w-full max-w-xl h-dvh max-h-dvh bg-white shadow-2xl overflow-y-auto overscroll-contain pb-10" onClick={(e) => e.stopPropagation()}>
         <header className="sticky top-0 bg-white border-b border-slate-200 px-5 py-4 flex items-start justify-between gap-3 z-10">
           <div>
             <p className="text-sm font-bold text-slate-900">{target.fullName}</p>
@@ -627,7 +646,7 @@ const UserDrawer: React.FC<{
         </div>
 
         {confirm && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4">
             <div className="bg-white rounded-2xl p-5 max-w-sm w-full space-y-4">
               <p className="text-sm text-slate-800">{confirm.label}</p>
               <div className="flex justify-end gap-2">
@@ -657,7 +676,7 @@ const UserDrawer: React.FC<{
 const SecretModal: React.FC<{ title: string; email: string; password: string; onClose: () => void }> = ({ title, email, password, onClose }) => {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4">
       <div className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4">
         <h3 className="text-sm font-bold text-slate-900">{title}</h3>
         <p className="text-xs text-slate-600">
@@ -888,7 +907,7 @@ const NewRoleModal: React.FC<{
     }
   };
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4">
       <form onSubmit={submit} className="bg-white rounded-2xl p-6 max-w-md w-full space-y-3">
         <h3 className="text-sm font-bold text-slate-900">Novo perfil RBAC</h3>
         <input required minLength={2} placeholder="Nome do perfil *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} />

@@ -60,6 +60,8 @@ import {
   clearRateLimit,
   sealSecretFields,
   openSecretFields,
+  notifyUsers,
+  notifyModuleTeam,
 } from '../security.ts';
 
 
@@ -175,11 +177,19 @@ export async function issueSession(user: { id: number; uid: string; email: strin
 }
 
 // Personal notifications + broadcast (userId NULL) notifications visible to operators only.
+/** Only the master profile (super_admin) sees everyone's notifications. */
+export function isMasterUser(user: AuthenticatedUser) {
+  return user.roleCode === 'super_admin';
+}
+
+/** Notifications a user may read: their own, or all of them for the master profile. */
 export function notificationScope(user: AuthenticatedUser) {
-  const seesBroadcast = user.dataScope !== 'own';
-  return seesBroadcast
-    ? or(eq(notifications.userId, user.id), sql`${notifications.userId} IS NULL`)
-    : eq(notifications.userId, user.id);
+  return isMasterUser(user) ? sql`true` : eq(notifications.userId, user.id);
+}
+
+/** Notifications a user may change (mark as read): always only their own. */
+export function ownNotificationScope(user: AuthenticatedUser) {
+  return eq(notifications.userId, user.id);
 }
 
 export const DEFAULT_EXT_SD_CONFIG = {
@@ -339,7 +349,7 @@ export function ticketScopeWhere(user: AuthenticatedUser) {
 }
 
 /** Allocates the next record number from a Postgres sequence (code_seq_<table>) — no count()+1 races. */
-export const CODE_SEQUENCE_TABLES = ['workflows', 'assets', 'configuration_items', 'incidents', 'problems', 'changes', 'it_operations', 'vendors', 'contracts', 'financial_records', 'risks', 'projects', 'service_requests', 'tickets', 'knowledge_articles', 'service_catalog'] as const;
+export const CODE_SEQUENCE_TABLES = ['workflows', 'assets', 'configuration_items', 'incidents', 'problems', 'changes', 'it_operations', 'vendors', 'contracts', 'financial_records', 'risks', 'projects', 'service_requests', 'tickets', 'knowledge_articles', 'service_catalog', 'trainings'] as const;
 export async function nextSeq(table: (typeof CODE_SEQUENCE_TABLES)[number]): Promise<number> {
   const result = await db.execute(sql.raw(`SELECT nextval('code_seq_${table}')::int AS v`));
   return Number((result as unknown as { rows: Array<{ v: number }> }).rows[0].v);
@@ -430,5 +440,7 @@ export {
   clearRateLimit,
   sealSecretFields,
   openSecretFields,
+  notifyUsers,
+  notifyModuleTeam,
 };
 export type { Response, AuthRequest, AuthenticatedUser };

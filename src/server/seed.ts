@@ -24,6 +24,8 @@ import {
   slaEvents,
   slaPolicies,
   systemSettings,
+  trainingParticipants,
+  trainings,
   teams,
   ticketComments,
   ticketHistory,
@@ -53,6 +55,7 @@ export const ALL_MODULE_KEYS = [
   'it-financial',
   'risk-compliance',
   'projects-tasks',
+  'training',
   'reports-bi',
   'system-admin',
   'integrations-comm',
@@ -100,7 +103,7 @@ export async function ensureSeeded(): Promise<void> {
 /** Aligns the code_seq_* sequences with the rows already present (run after seeding/imports). */
 export async function syncCodeSequences(): Promise<void> {
   await db.execute(sql.raw(`DO $$ DECLARE t text; BEGIN
-    FOREACH t IN ARRAY ARRAY['workflows','assets','configuration_items','incidents','problems','changes','it_operations','vendors','contracts','financial_records','risks','projects','service_requests','tickets','knowledge_articles','service_catalog'] LOOP
+    FOREACH t IN ARRAY ARRAY['workflows','assets','configuration_items','incidents','problems','changes','it_operations','vendors','contracts','financial_records','risks','projects','service_requests','tickets','knowledge_articles','service_catalog','trainings'] LOOP
       EXECUTE format('SELECT setval(%L, GREATEST((SELECT count(*) FROM %I), 1), (SELECT count(*) FROM %I) > 0)', 'code_seq_' || t, t, t);
     END LOOP;
   END $$;`));
@@ -244,6 +247,7 @@ async function runSeed(): Promise<void> {
       description: 'Gestão de equipas, filas, SLA, aprovações e indicadores de desempenho.',
       dataScope: 'all',
       permissionsJson: buildPermissions({
+        'training': FULL_OPS,
         'service-desk': FULL_OPS,
         'incident-management': FULL_OPS,
         'problem-management': OPS_NO_ADMIN,
@@ -262,6 +266,7 @@ async function runSeed(): Promise<void> {
       description: 'Distribuição de filas, escalonamento e acompanhamento de tickets.',
       dataScope: 'all',
       permissionsJson: buildPermissions({
+        'training': ['view'],
         'service-desk': OPS_NO_ADMIN,
         'incident-management': TECH_OPS,
         'service-requests': OPS_NO_ADMIN,
@@ -277,6 +282,7 @@ async function runSeed(): Promise<void> {
       description: 'Atendimento inicial, triagem, registo e resolução de primeiro contacto.',
       dataScope: 'team',
       permissionsJson: buildPermissions({
+        'training': ['view'],
         'service-desk': TECH_OPS,
         'incident-management': ['view', 'create', 'edit'],
         'service-requests': ['view', 'edit'],
@@ -292,6 +298,7 @@ async function runSeed(): Promise<void> {
       description: 'Suporte técnico especializado, activos, pedidos e diagnóstico avançado.',
       dataScope: 'team',
       permissionsJson: buildPermissions({
+        'training': ['view'],
         'service-desk': TECH_OPS,
         'incident-management': TECH_OPS,
         'problem-management': ['view', 'create', 'edit'],
@@ -310,6 +317,7 @@ async function runSeed(): Promise<void> {
       description: 'Engenharia de sistemas, análise de causa-raiz, mudanças e CMDB.',
       dataScope: 'all',
       permissionsJson: buildPermissions({
+        'training': ['view'],
         'service-desk': TECH_OPS,
         'incident-management': OPS_NO_ADMIN,
         'problem-management': OPS_NO_ADMIN,
@@ -327,6 +335,7 @@ async function runSeed(): Promise<void> {
       description: 'Servidores, redes, datacenter, CMDB, activos e mudanças técnicas.',
       dataScope: 'all',
       permissionsJson: buildPermissions({
+        'training': FULL_OPS,
         'it-operations': FULL_OPS,
         'asset-management': FULL_OPS,
         'cmdb': FULL_OPS,
@@ -344,6 +353,7 @@ async function runSeed(): Promise<void> {
       description: 'Aplicações core seguradoras, catálogo de serviços, mudanças e projectos.',
       dataScope: 'all',
       permissionsJson: buildPermissions({
+        'training': FULL_OPS,
         'service-catalog': FULL_OPS,
         'change-management': OPS_NO_ADMIN,
         'problem-management': TECH_OPS,
@@ -360,6 +370,7 @@ async function runSeed(): Promise<void> {
       description: 'Gestão de acessos, incidentes de segurança, riscos e conformidade.',
       dataScope: 'all',
       permissionsJson: buildPermissions({
+        'training': FULL_OPS,
         'user-access': FULL_OPS,
         'risk-compliance': FULL_OPS,
         'incident-management': OPS_NO_ADMIN,
@@ -435,6 +446,7 @@ async function runSeed(): Promise<void> {
       description: 'Orçamento de TI, CAPEX, OPEX, centros de custo, desvios e ROI.',
       dataScope: 'all',
       permissionsJson: buildPermissions({
+        'training': VIEW_EXPORT,
         'it-financial': FULL_OPS,
         'contracts-vendors': VIEW_EXPORT,
         'asset-management': VIEW_EXPORT,
@@ -783,7 +795,7 @@ async function runSeed(): Promise<void> {
         criticality: 'Alta',
         availabilityHours: '07:30–19:00 WAT',
         slaPolicyId: insertedSlas[1].id,
-        requirements: 'Conta Brave Seguros activa',
+        requirements: 'Conta BRAVE activa',
         approvalRequired: false,
         dependenciesText: 'Microsoft Entra ID, Exchange Online',
         publicationStatus: 'Publicado',
@@ -842,6 +854,38 @@ async function runSeed(): Promise<void> {
         performanceScore: 91,
         status: 'Activo',
         notes: 'Licenciamento e manutenção evolutiva do Core Seguros.',
+      },
+      {
+        code: 'FOR-005',
+        name: 'Nzila Academy — Formação Tecnológica',
+        taxId: '5417765120',
+        category: 'Formação',
+        contactName: 'Ana Mbemba',
+        contactEmail: 'empresas@nzila-academy.co.ao',
+        contactPhone: '+244 923 410 220',
+        performanceScore: 0,
+        status: 'Proposta recebida',
+        proposalSubject: 'Plano anual de certificações ITIL 4, Fortinet NSE e Azure para a equipa de TI',
+        proposalDate: '2026-11-18',
+        proposalValue: '18500000.00',
+        proposalCurrency: 'AOA',
+        notes: 'Proposta recebida por email; aguarda comparação com outras entidades formadoras.',
+      },
+      {
+        code: 'FOR-006',
+        name: 'CloudBridge Consulting',
+        taxId: '5402233871',
+        category: 'Cloud & Datacenter',
+        contactName: 'Rui Domingos',
+        contactEmail: 'comercial@cloudbridge.co.ao',
+        contactPhone: '+244 912 700 300',
+        performanceScore: 0,
+        status: 'Em avaliação',
+        proposalSubject: 'Migração do ambiente de backup para cloud híbrida',
+        proposalDate: '2026-10-30',
+        proposalValue: '42000.00',
+        proposalCurrency: 'USD',
+        notes: 'Em avaliação técnica pela equipa de infra-estrutura.',
       },
     ])
     .returning();
@@ -1031,7 +1075,7 @@ async function runSeed(): Promise<void> {
         serialNumber: 'MS-ENT-2026-250',
         ipAddress: '',
         macAddress: '',
-        location: 'Cloud Tenant Brave Seguros',
+        location: 'Cloud Tenant BRAVE',
         departmentId: depTi.id,
         ownerUserId: uCarlos.id,
         status: 'Activo',
@@ -1996,6 +2040,74 @@ async function runSeed(): Promise<void> {
   ]);
 
   // 21. Notifications
+  const [trnItil, trnNse] = await db
+    .insert(trainings)
+    .values([
+      {
+        code: 'FORM-2026-001',
+        title: 'ITIL 4 Foundation',
+        area: 'Service Desk & ITSM',
+        objective: 'Alinhar a equipa de Service Desk com as práticas ITIL 4.',
+        provider: 'Nzila Academy',
+        departmentId: depTi.id,
+        modality: 'Híbrido',
+        location: 'Sede Luanda — Sala de Formação 2',
+        startDate: '2026-09-15',
+        endDate: '2026-09-17',
+        hours: '21',
+        cost: '3600000',
+        currency: 'AOA',
+        capacity: 12,
+        certification: 'ITIL 4 Foundation (PeopleCert)',
+        status: 'Concluída',
+        createdById: uCarlos.id,
+      },
+      {
+        code: 'FORM-2026-002',
+        title: 'Fortinet NSE 4 — Network Security Professional',
+        area: 'Segurança da Informação',
+        objective: 'Operação e troubleshooting de FortiGate nas agências.',
+        provider: 'SecurNet Africa',
+        vendorId: insertedVendors[2].id,
+        departmentId: depTi.id,
+        modality: 'Presencial',
+        location: 'SecurNet — Talatona',
+        startDate: '2026-12-14',
+        endDate: '2026-12-18',
+        hours: '35',
+        cost: '4200',
+        currency: 'USD',
+        capacity: 6,
+        certification: 'Fortinet NSE 4',
+        status: 'Inscrições',
+        createdById: uCarlos.id,
+      },
+      {
+        code: 'FORM-2026-003',
+        title: 'Microsoft Azure Administrator (AZ-104)',
+        area: 'Cloud',
+        provider: 'CloudBridge Consulting',
+        departmentId: depTi.id,
+        modality: 'Online',
+        startDate: '2027-02-02',
+        endDate: '2027-02-20',
+        hours: '40',
+        cost: '2900',
+        currency: 'USD',
+        capacity: 8,
+        certification: 'Microsoft Certified: Azure Administrator Associate',
+        status: 'Planeada',
+        createdById: uCarlos.id,
+      },
+    ])
+    .returning();
+  await db.insert(trainingParticipants).values([
+    { trainingId: trnItil.id, userId: insertedUsers[1].id, participantName: insertedUsers[1].fullName, attendance: 'Concluiu', score: '86', certificateCode: 'GR671234567IT', certificateExpiry: '' },
+    { trainingId: trnItil.id, userId: insertedUsers[2].id, participantName: insertedUsers[2].fullName, attendance: 'Concluiu', score: '78', certificateCode: 'GR671234568IT', certificateExpiry: '' },
+    { trainingId: trnItil.id, userId: insertedUsers[3].id, participantName: insertedUsers[3].fullName, attendance: 'Faltou' },
+    { trainingId: trnNse.id, userId: insertedUsers[4].id, participantName: insertedUsers[4].fullName, attendance: 'Inscrito' },
+  ]);
+
   await db.insert(notifications).values([
     {
       userId: uCarlos.id,
@@ -2078,7 +2190,7 @@ async function runSeed(): Promise<void> {
       category: 'Configuração Geral',
       settingValueJson: {
         appName: 'BRAVE Enterprise Service Desk (ITSM)',
-        organization: 'Brave Seguros, S.A.',
+        organization: 'BRAVE',
         language: 'Português (AO/PT)',
         timezone: 'Africa/Luanda (WAT UTC+1)',
         currency: 'AOA',

@@ -8,6 +8,7 @@ import {
   FileSignature,
   Flame,
   FolderKanban,
+  GraduationCap,
   GitPullRequest,
   Headset,
   Laptop,
@@ -42,6 +43,7 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   Wallet,
   ShieldAlert,
   FolderKanban,
+  GraduationCap,
   BarChart3,
   Settings2,
   Webhook,
@@ -75,8 +77,7 @@ export const HubCentral: React.FC<{
       return (
         m.title.toLowerCase().includes(q) ||
         m.shortTitle.toLowerCase().includes(q) ||
-        m.description.toLowerCase().includes(q) ||
-        m.number.includes(q)
+        m.description.toLowerCase().includes(q)
       );
     }
     return true;
@@ -155,7 +156,7 @@ export const HubCentral: React.FC<{
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-mono text-slate-500">
-                          Módulo {mod.number} · {mod.category}
+                          {mod.category}
                         </p>
                         <h2 className="text-sm font-bold text-slate-900 truncate mt-0.5">
                           {mod.title}

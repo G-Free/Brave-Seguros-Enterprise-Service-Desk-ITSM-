@@ -18,7 +18,10 @@ import {
   vendors,
   sendPage,
   nextSeq,
+  departments,
+  and,
 } from './shared.ts';
+import { attachments } from '../../db/schema.ts';
 import type { AuthRequest } from './shared.ts';
 
 export const router = Router();
@@ -85,27 +88,94 @@ router.get('/contracts-vendors', requireAuth, requirePermission('contracts-vendo
   res.json({ vendors: vendorRows, contracts: contractRows });
 });
 
-router.post('/vendors', validate('POST /vendors'), requireAuth, requirePermission('contracts-vendors', 'create'), async (req, res) => {
+const VENDOR_STATUSES = ['Activo', 'Proposta recebida', 'Em avaliação', 'Não seleccionado', 'Inactivo'];
+
+function vendorValues(body: any) {
+  const v: Record<string, unknown> = {};
+  const str = (k: string) => {
+    if (body[k] !== undefined && body[k] !== null) v[k] = String(body[k]).trim();
+  };
+  ['name', 'taxId', 'category', 'contactName', 'contactEmail', 'contactPhone', 'notes', 'website', 'address', 'proposalSubject', 'proposalDate', 'proposalCurrency'].forEach(str);
+  if (body.status !== undefined) {
+    if (!VENDOR_STATUSES.includes(String(body.status))) throw Object.assign(new Error('Estado de fornecedor inválido.'), { status: 400 });
+    v.status = String(body.status);
+  }
+  if (body.performanceScore !== undefined && body.performanceScore !== '') {
+    v.performanceScore = Math.max(0, Math.min(100, Math.round(Number(body.performanceScore) || 0)));
+  }
+  if (body.proposalValue !== undefined) v.proposalValue = body.proposalValue === '' || body.proposalValue === null ? null : String(body.proposalValue);
+  return v;
+}
+
+router.post('/vendors', validate('POST /vendors'), requireAuth, requirePermission('contracts-vendors', 'create'), async (req: AuthRequest, res) => {
   try {
     const body = req.body;
+    if (!String(body.name || '').trim()) return res.status(400).json({ error: 'Indique o nome do fornecedor.' });
+    const values = vendorValues(body);
     const total = (await nextSeq('vendors')) - 1; // concurrency-safe numbering
     const [created] = await db
       .insert(vendors)
       .values({
         code: `FOR-${String(total + 10).padStart(3, '0')}`,
-        name: body.name,
-        taxId: body.taxId || '5400000000',
-        category: body.category || 'Serviços TI',
-        contactName: body.contactName || '',
-        contactEmail: body.contactEmail || '',
-        contactPhone: body.contactPhone || '',
-        performanceScore: Number(body.performanceScore || 90),
+        name: String(values.name),
+        taxId: String(values.taxId || ''),
+        category: String(values.category || 'Serviços TI'),
+        contactName: String(values.contactName || ''),
+        contactEmail: String(values.contactEmail || ''),
+        contactPhone: String(values.contactPhone || ''),
+        performanceScore: (values.performanceScore as number) ?? (values.status && values.status !== 'Activo' ? 0 : 90),
+        status: String(values.status || 'Activo'),
+        notes: String(values.notes || ''),
+        website: String(values.website || ''),
+        address: String(values.address || ''),
+        proposalSubject: String(values.proposalSubject || ''),
+        proposalDate: String(values.proposalDate || ''),
+        proposalValue: (values.proposalValue as string | null) ?? null,
+        proposalCurrency: String(values.proposalCurrency || 'AOA'),
       })
       .returning();
+    await recordAuditLog({
+      actorId: req.authUser!.id,
+      actorEmail: req.authUser!.email,
+      actorRole: req.authUser!.roleName,
+      operation: 'CREATE',
+      entityType: 'Vendor',
+      entityId: created.code,
+    });
     res.status(201).json(created);
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 400) return res.status(400).json({ error: err.message });
     console.error('POST vendor error:', err);
     res.status(500).json({ error: 'Erro ao criar fornecedor.' });
+  }
+});
+
+router.patch('/vendors/:id', validate('PATCH /vendors/:id'), requireAuth, requirePermission('contracts-vendors', 'edit'), async (req: AuthRequest, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const values = vendorValues(req.body);
+    if (values.name !== undefined && !values.name) return res.status(400).json({ error: 'O nome não pode ficar vazio.' });
+    const [updated] = await db
+      .update(vendors)
+      .set({ ...values, updatedAt: new Date() })
+      .where(eq(vendors.id, id))
+      .returning();
+    if (!updated) return res.status(404).json({ error: 'Fornecedor não encontrado.' });
+    await recordAuditLog({
+      actorId: req.authUser!.id,
+      actorEmail: req.authUser!.email,
+      actorRole: req.authUser!.roleName,
+      operation: 'UPDATE',
+      entityType: 'Vendor',
+      entityId: updated.code,
+      newValue: { fields: Object.keys(values) },
+    });
+    res.json(updated);
+  } catch (err: any) {
+    if (err?.status === 400) return res.status(400).json({ error: err.message });
+    console.error('PATCH vendor error:', err);
+    res.status(500).json({ error: 'Erro ao actualizar fornecedor.' });
   }
 });
 
@@ -135,6 +205,26 @@ router.post('/contracts', validate('POST /contracts'), requireAuth, requirePermi
   }
 });
 
+function addYears(date: string, years: number) {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : new Date();
+  const n = Math.max(1, Math.min(10, Math.round(years) || 1));
+  base.setUTCFullYear(base.getUTCFullYear() + n);
+  return base.toISOString().slice(0, 10);
+}
+
+router.get('/contracts/:id', requireAuth, requirePermission('contracts-vendors', 'view'), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'ID inválido.' });
+  const [contract] = await db.select().from(contracts).where(eq(contracts.id, id));
+  if (!contract) return res.status(404).json({ error: 'Contrato não encontrado.' });
+  const [vendor] = await db.select().from(vendors).where(eq(vendors.id, contract.vendorId));
+  const linkedFinance = await db
+    .select({ id: financialRecords.id, refCode: financialRecords.refCode, description: financialRecords.description, actualAmount: financialRecords.actualAmount, currency: financialRecords.currency })
+    .from(financialRecords)
+    .where(eq(financialRecords.contractId, id));
+  res.json({ contract, vendor: vendor || null, linkedFinance });
+});
+
 router.patch('/contracts/:id', validate('PATCH /contracts/:id'), requireAuth, requirePermission('contracts-vendors', 'edit'), async (req, res) => {
   try {
     const id = parseId(req.params.id);
@@ -146,8 +236,15 @@ router.patch('/contracts/:id', validate('PATCH /contracts/:id'), requireAuth, re
       .update(contracts)
       .set({
         status: body.status ?? existing.status,
-        endDate: body.endDate ?? existing.endDate,
+        endDate: body.renewYears ? addYears(existing.endDate, Number(body.renewYears)) : body.endDate ?? existing.endDate,
         contractualSla: body.contractualSla ?? existing.contractualSla,
+        title: body.title ?? existing.title,
+        servicesCovered: body.servicesCovered ?? existing.servicesCovered,
+        contractValue: body.contractValue !== undefined && body.contractValue !== '' ? String(body.contractValue) : existing.contractValue,
+        currency: body.currency ?? existing.currency,
+        startDate: body.startDate ?? existing.startDate,
+        renewalType: body.renewalType ?? existing.renewalType,
+        warrantyTerms: body.warrantyTerms ?? existing.warrantyTerms,
       })
       .where(eq(contracts.id, id))
       .returning();
@@ -166,6 +263,57 @@ router.get('/financial', requireAuth, requirePermission('it-financial', 'view'),
   await sendPage(req, res, financialRecords, desc(financialRecords.createdAt));
 });
 
+const FIN_STATUSES = ['Planeado', 'Aprovado', 'Em execução', 'Pago', 'Cancelado'];
+
+router.get('/financial/:id', requireAuth, requirePermission('it-financial', 'view'), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'ID inválido.' });
+  const [record] = await db.select().from(financialRecords).where(eq(financialRecords.id, id));
+  if (!record) return res.status(404).json({ error: 'Lançamento não encontrado.' });
+  const [dept] = record.departmentId ? await db.select().from(departments).where(eq(departments.id, record.departmentId)) : [];
+  const [vendor] = record.vendorId ? await db.select().from(vendors).where(eq(vendors.id, record.vendorId)) : [];
+  const [contract] = record.contractId ? await db.select().from(contracts).where(eq(contracts.id, record.contractId)) : [];
+  const docs = async (type: string, entityId?: number | null) =>
+    entityId
+      ? db
+          .select({ id: attachments.id, category: attachments.category, fileName: attachments.fileName, createdAt: attachments.createdAt })
+          .from(attachments)
+          .where(and(eq(attachments.entityType, type), eq(attachments.entityId, entityId)))
+      : [];
+  const [recordDocs, contractDocs] = await Promise.all([docs('financial_record', record.id), docs('contract', record.contractId)]);
+  res.json({
+    record,
+    department: dept ? { id: dept.id, name: dept.name, costCenter: dept.costCenter } : null,
+    vendor: vendor ? { id: vendor.id, code: vendor.code, name: vendor.name, status: vendor.status } : null,
+    contract: contract || null,
+    documents: { record: recordDocs, contract: contractDocs },
+  });
+});
+
+router.patch('/financial/:id', validate('PATCH /financial/:id'), requireAuth, requirePermission('it-financial', 'edit'), async (req: AuthRequest, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'ID inválido.' });
+  const b = req.body;
+  if (b.status !== undefined && !FIN_STATUSES.includes(b.status)) return res.status(400).json({ error: 'Estado inválido.' });
+  const set: Record<string, unknown> = {};
+  for (const k of ['recordType', 'category', 'description', 'currency', 'fiscalPeriod', 'varianceNotes', 'status', 'invoiceRef']) if (b[k] !== undefined) set[k] = b[k];
+  for (const k of ['budgetAmount', 'actualAmount', 'roiPercent']) if (b[k] !== undefined && b[k] !== '') set[k] = String(b[k]);
+  for (const k of ['departmentId', 'vendorId', 'contractId']) if (b[k] !== undefined) set[k] = b[k] ? Number(b[k]) : null;
+  if (!Object.keys(set).length) return res.status(400).json({ error: 'Nada para actualizar.' });
+  const [updated] = await db.update(financialRecords).set(set).where(eq(financialRecords.id, id)).returning();
+  if (!updated) return res.status(404).json({ error: 'Lançamento não encontrado.' });
+  await recordAuditLog({
+    actorId: req.authUser!.id,
+    actorEmail: req.authUser!.email,
+    actorRole: req.authUser!.roleName,
+    operation: 'UPDATE',
+    entityType: 'FinancialRecord',
+    entityId: updated.refCode,
+    newValue: { fields: Object.keys(set) },
+  });
+  res.json(updated);
+});
+
 router.post('/financial', validate('POST /financial'), requireAuth, requirePermission('it-financial', 'create'), async (req: AuthRequest, res) => {
   try {
     const body = req.body;
@@ -178,6 +326,11 @@ router.post('/financial', validate('POST /financial'), requireAuth, requirePermi
         category: body.category || 'Licenciamento',
         description: body.description,
         departmentId: body.departmentId ? Number(body.departmentId) : null,
+        vendorId: body.vendorId ? Number(body.vendorId) : null,
+        contractId: body.contractId ? Number(body.contractId) : null,
+        status: FIN_STATUSES.includes(body.status) ? body.status : 'Aprovado',
+        invoiceRef: body.invoiceRef || '',
+        createdById: req.authUser!.id,
         budgetAmount: String(body.budgetAmount || '0'),
         actualAmount: String(body.actualAmount || '0'),
         currency: body.currency || 'AOA',
