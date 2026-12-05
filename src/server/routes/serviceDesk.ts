@@ -34,6 +34,7 @@ import {
 } from './shared.ts';
 import type { AuthRequest } from './shared.ts';
 import { linkedRecords } from '../ticketLinks.ts';
+import { defaultInvestigation, lifecycleOf, routeTicket } from '../incidentFlow.ts';
 import { hasPermission } from './shared.ts';
 import { inArray } from 'drizzle-orm';
 
@@ -69,6 +70,9 @@ router.post('/tickets', validate('POST /tickets'), requireAuth, requirePermissio
 
     const total = (await nextSeq('tickets')) - 1; // concurrency-safe numbering
     const ticketNumber = nextYearCode('TKT', total + 1);
+    // Agents open tickets already classified (and routed below); requesters go through classification.
+    const isAgent = user.roleCode === 'super_admin' || hasPermission(user.permissions, 'service-desk', 'edit');
+    const now = new Date();
 
     const created = await db.transaction(async (tx) => {
       const [inserted] = await tx
@@ -97,6 +101,11 @@ router.post('/tickets', validate('POST /tickets'), requireAuth, requirePermissio
           responseDueAt: sla.responseDueAt,
           resolutionDueAt: sla.resolutionDueAt,
           relatedTicketId: body.relatedTicketId ? Number(body.relatedTicketId) : null,
+          channel: isAgent ? (['Telefone', 'Service Desk', 'Email'].includes(body.channel) ? body.channel : 'Service Desk') : 'Portal',
+          classifiedAt: isAgent ? now : null,
+          classifiedById: isAgent ? user.id : null,
+          assignedAt: body.assigneeId ? now : null,
+          investigationJson: defaultInvestigation(),
         })
         .returning();
 
@@ -111,6 +120,11 @@ router.post('/tickets', validate('POST /tickets'), requireAuth, requirePermissio
 
       return inserted;
     });
+
+    let routed = created;
+    if (isAgent && !body.assigneeId) {
+      routed = (await routeTicket(created.id, { id: user.id, fullName: user.fullName })).ticket;
+    }
 
     await recordAuditLog({
       actorId: user.id,
@@ -129,7 +143,7 @@ router.post('/tickets', validate('POST /tickets'), requireAuth, requirePermissio
       notifyUserId: user.id,
     });
 
-    res.status(201).json(created);
+    res.status(201).json(routed);
   } catch (err) {
     console.error('POST ticket error:', err);
     res.status(500).json({ error: 'Erro ao criar ticket.' });
@@ -180,7 +194,7 @@ router.get('/tickets/:id/dossier', requireAuth, requirePermission('service-desk'
 
     const canSeeInternal = req.authUser!.dataScope !== 'own' || ticket.assigneeId === req.authUser!.id;
     const comments = canSeeInternal ? allComments : allComments.filter((c) => !c.isInternal);
-    res.json({ ticket, comments, history, slaEvents: slaEv, suggestedArticles: matchedKb, linked: await linkedRecords(id) });
+    res.json({ ticket, comments, history, slaEvents: slaEv, suggestedArticles: matchedKb, linked: await linkedRecords(id), lifecycle: lifecycleOf(ticket) });
   } catch (err) {
     console.error('Ticket dossier error:', err);
     res.status(500).json({ error: 'Erro ao carregar dossiê 360º do ticket.' });

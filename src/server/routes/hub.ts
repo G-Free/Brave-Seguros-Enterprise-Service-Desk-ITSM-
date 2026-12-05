@@ -62,7 +62,7 @@ router.get('/hub/summary', requireAuth, async (req: AuthRequest, res: Response) 
 
     // One aggregate query per table (COUNT ... FILTER) instead of loading whole tables into memory.
     const [
-      [t], [inc], [prb], [chg], [srq], [sla], [ast], [ci], [kb], [cat], [usr], [ops], [ctr], [fin], [rsk], [prj], [aud], [integ], [notif], [trn],
+      [t], [inc], [prb], [chg], [srq], [sla], [ast], [ci], [kb], [cat], [usr], [ops], [ctr], [fin], [rsk], [prj], [aud], [integ], [notif], [trn], [mine],
     ] = await Promise.all([
       db.select({ total, open: n(OPEN_T), critical: n(sql`${tickets.priority} = 'Crítica' AND ${OPEN_T}`),
         breached: n(sql`${tickets.resolutionDueAt} < now() AND ${OPEN_T}`) }).from(tickets).where(tWhere),
@@ -87,6 +87,10 @@ router.get('/hub/summary', requireAuth, async (req: AuthRequest, res: Response) 
       db.select({ total }).from(integrations),
       db.select({ total }).from(notifications).where(and(eq(notifications.isRead, false), ownNotificationScope(user))),
       db.select({ total, planned: n(sql`${trainings.status} IN ('Planeada','Inscrições')`) }).from(trainings),
+      db
+        .select({ open: n(sql`${tickets.status} NOT IN ('Resolvido','Encerrado','Cancelado')`), toConfirm: n(sql`${tickets.status} = 'Resolvido'`) })
+        .from(tickets)
+        .where(eq(tickets.requesterId, user.id)),
     ]);
 
     const st = (alerts: number, level: 'Atenção' | 'Crítico' = 'Atenção') => (alerts > 0 ? level : 'Operacional');
@@ -107,6 +111,7 @@ router.get('/hub/summary', requireAuth, async (req: AuthRequest, res: Response) 
       'it-financial': { count: fin.total, alertCount: 0, status: 'Operacional' },
       'risk-compliance': { count: rsk.total, alertCount: rsk.critical, status: st(rsk.critical) },
       'projects-tasks': { count: prj.total, alertCount: prj.atRisk, status: 'Operacional' },
+      'support-portal': { count: mine.open, alertCount: mine.toConfirm, status: mine.toConfirm ? 'Atenção' : 'Operacional' },
       'training': { count: trn.total, alertCount: trn.planned, status: 'Operacional' },
       'reports-bi': { count: 16, alertCount: 0, status: 'Operacional' },
       'system-admin': { count: aud.total, alertCount: 0, status: 'Operacional' },

@@ -81,6 +81,9 @@ export async function createLinkedTicket(
         slaPolicyId: sla.slaPolicyId,
         responseDueAt: sla.responseDueAt,
         resolutionDueAt: sla.resolutionDueAt,
+        classifiedAt: new Date(),
+        classifiedById: actor.id,
+        channel: input.origin === 'Service Desk Externo' ? 'Integração' : 'Service Desk',
       })
       .returning();
     await t.insert(ticketHistory).values({

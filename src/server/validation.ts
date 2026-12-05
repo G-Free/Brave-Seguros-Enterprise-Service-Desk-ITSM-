@@ -131,6 +131,34 @@ const STRICT: Record<string, ZodTypeAny> = {
   'POST /policies/:id/action': z.object({ note: z.string().max(1000).optional() }).strip(),
   'POST /tickets/:id/escalate-incident': z.object({ isMajor: boolLike.optional(), severity: z.enum(['Crítica', 'Alta', 'Média', 'Baixa']).optional(), impactAnalysis: z.string().max(5000).optional() }).strip(),
   'POST /tickets/:id/convert-request': z.object({ catalogItemId: idLike.optional(), requestType: z.string().trim().max(200).optional() }).strip(),
+  'POST /tickets/:id/classify': z.object({
+    type: z.enum(['Incidente', 'Pedido', 'Pedido de Serviço', 'Dúvida']).optional(), category: z.string().trim().min(2).max(120), subcategory: z.string().trim().max(120).optional(),
+    impact: z.string().max(20), urgency: z.string().max(20), serviceId: idLike.optional().nullable(), assetId: idLike.optional().nullable(),
+    critical: boolLike.optional(), route: boolLike.optional(),
+  }).strip(),
+  'POST /tickets/:id/route': z.object({ teamId: idLike.optional().nullable(), assigneeId: idLike.optional().nullable() }).strip(),
+  'PATCH /tickets/:id/investigation': z.object({
+    checks: z.array(z.object({ key: z.string().trim().min(1).max(40), label: z.string().max(120).optional(), status: z.string().max(40), notes: z.string().max(4000).optional() }).strip()).min(1).max(20),
+  }).strip(),
+  'POST /tickets/:id/resolve': z.object({
+    resolutionCode: z.string().max(120), resolutionSummary: z.string().max(10000), rootCause: z.string().max(5000).optional(),
+    createKb: boolLike.optional(), skipPendingChecks: boolLike.optional(),
+  }).strip(),
+  'POST /portal/tickets': z.object({
+    title: z.string().trim().min(5).max(200), description: z.string().trim().min(10).max(10000), type: z.enum(['Incidente', 'Pedido']).optional(),
+    serviceId: idLike.optional().nullable(), impact: z.string().max(60).optional(), urgency: z.string().max(60).optional(),
+  }).strip(),
+  'POST /portal/tickets/:id/comments': z.object({ body: z.string().trim().min(1).max(5000) }).strip(),
+  'POST /portal/tickets/:id/confirm': z.object({ satisfactionScore: z.coerce.number().int().min(1).max(5).optional() }).strip(),
+  'POST /portal/tickets/:id/reopen': z.object({ reason: z.string().trim().min(5).max(2000) }).strip(),
+  'POST /routing-rules': z.object({
+    name: z.string().trim().min(2).max(120), teamId: idLike, matchCategory: z.string().max(120).optional(), matchPriority: z.string().max(20).optional(),
+    matchType: z.string().max(30).optional(), matchServiceId: idLike.optional().nullable(), sortOrder: z.coerce.number().int().optional(), autoAssign: boolLike.optional(), active: boolLike.optional(),
+  }).strip(),
+  'PATCH /routing-rules/:id': z.object({
+    name: z.string().trim().min(2).max(120).optional(), teamId: idLike.optional(), matchCategory: z.string().max(120).optional(), matchPriority: z.string().max(20).optional(),
+    matchType: z.string().max(30).optional(), matchServiceId: idLike.optional().nullable(), sortOrder: z.coerce.number().int().optional(), autoAssign: boolLike.optional(), active: boolLike.optional(),
+  }).strip(),
   'POST /chat': z.object({
     message: z.string().trim().min(1).max(4000),
     history: z.array(z.object({ role: z.enum(['user', 'model']), text: z.string().max(4000) })).max(20).optional(),

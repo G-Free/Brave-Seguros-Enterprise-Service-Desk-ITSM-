@@ -36,6 +36,7 @@ import {
   trainings,
   policyDocuments,
   policyDocumentVersions,
+  routingRules,
   teams,
   ticketComments,
   ticketHistory,
@@ -231,6 +232,20 @@ async function runSeed(): Promise<void> {
       },
     ])
     .returning();
+
+  // Automatic routing (first matching rule by order)
+  const teamByName = (n: string) => insertedTeams.find((t) => t.name === n)!.id;
+  await db.insert(routingRules).values([
+    { name: 'Incidentes críticos', sortOrder: 10, matchPriority: 'Crítica', teamId: teamByName('Engenharia & Sistemas N3') },
+    { name: 'Redes e comunicações', sortOrder: 20, matchCategory: 'Redes e comunicações', teamId: teamByName('Infra-estrutura & Redes') },
+    { name: 'Infra-estrutura', sortOrder: 20, matchCategory: 'Infra-estrutura', teamId: teamByName('Infra-estrutura & Redes') },
+    { name: 'Segurança informática', sortOrder: 20, matchCategory: 'Segurança informática', teamId: teamByName('Segurança da Informação & IAM') },
+    { name: 'Acessos e identidades', sortOrder: 30, matchCategory: 'Acessos e identidades', teamId: teamByName('Segurança da Informação & IAM') },
+    { name: 'Bases de dados', sortOrder: 30, matchCategory: 'Bases de dados', teamId: teamByName('Engenharia & Sistemas N3') },
+    { name: 'Sistemas e aplicações', sortOrder: 40, matchCategory: 'Sistemas e aplicações', teamId: teamByName('Suporte Especializado N2') },
+    { name: 'Equipamentos', sortOrder: 40, matchCategory: 'Equipamentos', teamId: teamByName('Suporte Especializado N2') },
+    { name: 'Suporte ao utilizador', sortOrder: 50, matchCategory: 'Suporte ao utilizador', teamId: teamByName('Service Desk N1') },
+  ]);
 
   // 3. 15 RBAC Roles
   const roleSeeds = [

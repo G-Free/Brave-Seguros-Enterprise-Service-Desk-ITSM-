@@ -23,6 +23,7 @@ import { router as integrationsRoutes } from './routes/integrations.ts';
 import { router as attachmentsRoutes } from './routes/attachments.ts';
 import { router as trainingRoutes } from './routes/training.ts';
 import { router as policyRoutes } from './routes/policies.ts';
+import { router as ticketFlowRoutes } from './routes/ticketFlow.ts';
 
 /** Composition root: one router per ITSM module (see src/server/routes). */
 export const apiRouter = Router();
@@ -42,3 +43,4 @@ apiRouter.use(integrationsRoutes);
 apiRouter.use(attachmentsRoutes);
 apiRouter.use(trainingRoutes);
 apiRouter.use(policyRoutes);
+apiRouter.use(ticketFlowRoutes);
