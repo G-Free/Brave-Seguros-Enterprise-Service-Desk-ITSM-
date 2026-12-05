@@ -16,7 +16,10 @@ import {
   sql,
   sendPage,
   nextSeq,
+  tickets,
+  canAccessTicket,
 } from './shared.ts';
+import { addTicketHistory, createLinkedTicket, matrixForSeverity, prepareTicket, syncTicketStatus } from '../ticketLinks.ts';
 import type { AuthRequest } from './shared.ts';
 
 export const router = Router();
@@ -29,26 +32,64 @@ router.get('/incidents', requireAuth, requirePermission('incident-management', '
   await sendPage(req, res, incidents, desc(incidents.createdAt));
 });
 
-router.post('/incidents', validate('POST /incidents'), requireAuth, requirePermission('incident-management', 'create'), async (req: AuthRequest, res) => {
-  try {
-    const body = req.body;
-    if (!body.title || !body.description) {
-      return res.status(400).json({ error: 'Título e descrição do incidente são obrigatórios.' });
-    }
-    const user = req.authUser!;
-    const total = (await nextSeq('incidents')) - 1; // concurrency-safe numbering
-    const incidentCode = `INC-${new Date().getFullYear()}-${String(total + 15).padStart(3, '0')}`;
-    const isMajor = Boolean(body.isMajor);
+type IncidentInput = {
+  title: string;
+  description: string;
+  severity?: string;
+  isMajor?: boolean;
+  serviceId?: number | null;
+  impactAnalysis?: string;
+  commanderName?: string;
+  teamsInvolved?: string;
+  commPlan?: string;
+  recoveryPlan?: string;
+};
 
-    const [created] = await db
+/**
+ * Creates an incident always linked to a Service Desk ticket: the given ticket
+ * (escalation) or a new one, so the Service Desk queue remains the single entry point.
+ */
+async function createIncident(body: IncidentInput, user: AuthRequest['authUser'] & {}, ticketId: number | null, origin: string) {
+  const total = (await nextSeq('incidents')) - 1; // concurrency-safe numbering
+  const incidentCode = `INC-${new Date().getFullYear()}-${String(total + 15).padStart(3, '0')}`;
+  const isMajor = Boolean(body.isMajor);
+  const severity = body.severity || 'Alta';
+  const actor = { id: user.id, fullName: user.fullName };
+  const m = matrixForSeverity(severity);
+  const prepared = ticketId ? undefined : await prepareTicket(m.impact, m.urgency);
+  return db.transaction(async (tx) => {
+    let linkedTicketId = ticketId;
+    let ticketNumber = '';
+    if (!linkedTicketId) {
+      const t = await createLinkedTicket(
+        {
+          type: 'Incidente',
+          title: body.title,
+          description: body.description,
+          category: 'Incidente',
+          impact: m.impact,
+          urgency: m.urgency,
+          requesterId: user.id,
+          requesterName: user.fullName,
+          departmentId: user.departmentId,
+          origin,
+        },
+        actor,
+        tx,
+        prepared
+      );
+      linkedTicketId = t.id;
+      ticketNumber = t.ticketNumber;
+    }
+    const [created] = await tx
       .insert(incidents)
       .values({
         incidentCode,
-        ticketId: body.ticketId ? Number(body.ticketId) : null,
+        ticketId: linkedTicketId,
         title: body.title,
         description: body.description,
         serviceId: body.serviceId ? Number(body.serviceId) : null,
-        severity: body.severity || 'Alta',
+        severity,
         impactAnalysis: body.impactAnalysis || '',
         isMajor,
         warRoomCode: isMajor ? `WAR-${new Date().getFullYear()}-${String(total + 15).padStart(3, '0')}` : '',
@@ -66,6 +107,26 @@ router.post('/incidents', validate('POST /incidents'), requireAuth, requirePermi
         recoveryPlan: body.recoveryPlan || '',
       })
       .returning();
+    await addTicketHistory(linkedTicketId!, actor, 'Incidente', '', `${created.incidentCode}${isMajor ? ' (Major Incident)' : ''} ligado ao ticket`, tx);
+    return { incident: created, ticketNumber };
+  });
+}
+
+router.post('/incidents', validate('POST /incidents'), requireAuth, requirePermission('incident-management', 'create'), async (req: AuthRequest, res) => {
+  try {
+    const body = req.body;
+    if (!body.title || !body.description) {
+      return res.status(400).json({ error: 'Título e descrição do incidente são obrigatórios.' });
+    }
+    const user = req.authUser!;
+    let ticketId: number | null = body.ticketId ? Number(body.ticketId) : null;
+    if (ticketId) {
+      const [t] = await db.select().from(tickets).where(eq(tickets.id, ticketId));
+      if (!t || !canAccessTicket(user, t)) return res.status(400).json({ error: 'Ticket inexistente.' });
+      const [already] = await db.select({ code: incidents.incidentCode }).from(incidents).where(eq(incidents.ticketId, ticketId));
+      if (already) return res.status(409).json({ error: `O ticket já está ligado ao incidente ${already.code}.` });
+    }
+    const { incident: created, ticketNumber } = await createIncident(body, user, ticketId, 'Incident Management');
 
     await recordAuditLog({
       actorId: user.id,
@@ -74,13 +135,58 @@ router.post('/incidents', validate('POST /incidents'), requireAuth, requirePermi
       operation: 'CREATE',
       entityType: 'Incident',
       entityId: created.incidentCode,
-      newValue: { severity: created.severity, isMajor: created.isMajor },
+      newValue: { severity: created.severity, isMajor: created.isMajor, ticketId: created.ticketId },
     });
 
-    res.status(201).json(created);
+    res.status(201).json({ ...created, ticketNumber: ticketNumber || undefined });
   } catch (err) {
     console.error('POST incident error:', err);
     res.status(500).json({ error: 'Erro ao registar incidente.' });
+  }
+});
+
+/** Escalate a Service Desk ticket to an incident (optionally a Major Incident with War Room). */
+router.post('/tickets/:id/escalate-incident', validate('POST /tickets/:id/escalate-incident'), requireAuth, requirePermission('service-desk', 'edit'), async (req: AuthRequest, res) => {
+  try {
+    const user = req.authUser!;
+    if (user.roleCode !== 'super_admin' && !hasPermission(user.permissions, 'incident-management', 'create')) {
+      return res.status(403).json({ error: 'Sem permissão para registar incidentes.' });
+    }
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const [t] = await db.select().from(tickets).where(eq(tickets.id, id));
+    if (!t || !canAccessTicket(user, t)) return res.status(404).json({ error: 'Ticket não encontrado.' });
+    if (['Resolvido', 'Encerrado', 'Cancelado'].includes(t.status)) return res.status(409).json({ error: 'O ticket já está fechado.' });
+    const [already] = await db.select({ code: incidents.incidentCode }).from(incidents).where(eq(incidents.ticketId, id));
+    if (already) return res.status(409).json({ error: `Já escalado para ${already.code}.` });
+    const severity = req.body.severity || (t.priority === 'Crítica' ? 'Crítica' : t.priority === 'Alta' ? 'Alta' : 'Média');
+    const { incident } = await createIncident(
+      {
+        title: t.title,
+        description: t.description,
+        severity,
+        isMajor: Boolean(req.body.isMajor),
+        serviceId: t.serviceId,
+        impactAnalysis: req.body.impactAnalysis || '',
+      },
+      user,
+      id,
+      'Service Desk'
+    );
+    await db.update(tickets).set({ type: 'Incidente', status: t.status === 'Novo' ? 'Em progresso' : t.status, updatedAt: new Date() }).where(eq(tickets.id, id));
+    await recordAuditLog({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.roleName,
+      operation: 'ESCALATE',
+      entityType: 'Ticket',
+      entityId: t.ticketNumber,
+      newValue: { incident: incident.incidentCode, isMajor: incident.isMajor },
+    });
+    res.status(201).json(incident);
+  } catch (err) {
+    console.error('Escalate ticket error:', err);
+    res.status(500).json({ error: 'Erro ao escalar o ticket.' });
   }
 });
 
@@ -118,6 +224,10 @@ router.patch('/incidents/:id', validate('PATCH /incidents/:id'), requireAuth, re
       })
       .where(eq(incidents.id, id))
       .returning();
+
+    if (updated.status !== existing.status && ['Resolvido', 'Encerrado'].includes(updated.status)) {
+      await syncTicketStatus(updated.ticketId, updated.status as 'Resolvido' | 'Encerrado', { id: req.authUser!.id, fullName: req.authUser!.fullName }, `incidente ${existing.incidentCode} ${updated.status.toLowerCase()}`);
+    }
 
     await recordAuditLog({
       actorId: req.authUser!.id,

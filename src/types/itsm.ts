@@ -38,6 +38,8 @@ export interface ModuleDefinition {
   description: string;
   category: Exclude<ModuleCategory, 'Todos'>;
   iconName: string;
+  /** Permission area shown inside another module (kept for RBAC, hidden from navigation). */
+  mergedInto?: ModuleId;
 }
 
 export interface AuthUser {
@@ -136,9 +138,9 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'asset-management',
-    title: 'Asset Management',
-    shortTitle: 'Gestão de Activos',
-    description: 'Inventário patrimonial de hardware/software, garantias, ciclo de vida e QR Code.',
+    title: 'Activos & Configuração (CMDB)',
+    shortTitle: 'Activos & CMDB',
+    description: 'Inventário patrimonial, garantias e ciclo de vida, com a base de configuração (CIs), dependências e análise de impacto.',
     category: 'Serviços & Activos',
     iconName: 'Laptop',
   },
@@ -149,6 +151,7 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
     description: 'Base de configuração, CIs críticos, mapa de dependências e análise de impacto.',
     category: 'Serviços & Activos',
     iconName: 'Network',
+    mergedInto: 'asset-management',
   },
   {
     id: 'knowledge-base',
@@ -202,7 +205,7 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
     id: 'risk-compliance',
     title: 'IT Risk & Compliance',
     shortTitle: 'Risco & Conformidade',
-    description: 'Matriz de risco 5×5, controlos internos, evidências e auditorias COBIT / ISO 27001 / 20000.',
+    description: 'Matriz de risco 5×5, controlos e políticas, memorandos, normas e procedimentos com aprovação e confirmação de leitura.',
     category: 'Governação & BI',
     iconName: 'ShieldAlert',
   },
@@ -234,15 +237,15 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
     id: 'system-admin',
     title: 'System Administration & Configuration',
     shortTitle: 'Administração do Sistema',
-    description: 'Parametrização geral, matriz RBAC, motor de workflows, integrações e auditoria.',
+    description: 'Parametrização geral, estrutura orgânica, motor de workflows e trilha de auditoria.',
     category: 'Administração',
     iconName: 'Settings2',
   },
   {
     id: 'integrations-comm',
-    title: 'Comunicação Service Desk & Email',
-    shortTitle: 'Integração & Email',
-    description: 'Configuração de integração bidireccional com outros Service Desks (receber/enviar pedidos) e gateway de Email.',
+    title: 'Integrações & Comunicação',
+    shortTitle: 'Integrações',
+    description: 'Ponto único de integrações: Service Desks externos, email de entrada e saída e integrações API / AD.',
     category: 'Administração',
     iconName: 'Webhook',
   },

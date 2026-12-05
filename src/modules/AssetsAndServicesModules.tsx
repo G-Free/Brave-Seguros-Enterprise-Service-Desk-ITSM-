@@ -8,6 +8,9 @@ import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
 import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, ReportsPanel, countBy, sumBy } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
+import { can } from '../lib/permissions';
+
+type Sections = React.ComponentProps<typeof ModuleFrame>['sections'];
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
 
@@ -20,8 +23,12 @@ export const AssetManagementModule: React.FC<{
   highlightRef?: string;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, lookups, highlightRef, onNotify, onOpenExport }) => {
+  sections?: Sections;
+  focusAssetId?: number | null;
+  onOpenCi?: (ciId: number) => void;
+}> = ({ user, lookups, highlightRef, onNotify, onOpenExport, sections, focusAssetId, onOpenCi }) => {
   const [rows, setRows] = useState<any[]>([]);
+  const [cis, setCis] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selected, setSelected] = useState<any | null>(null);
@@ -46,10 +53,8 @@ export const AssetManagementModule: React.FC<{
     try {
       const data = await apiFetch<any[]>('/api/assets');
       setRows(data);
-      if (highlightRef) {
-        const m = data.find((a) => a.assetTag === highlightRef);
-        if (m) openAsset(m);
-      }
+      const focus = data.find((a) => (highlightRef && a.assetTag === highlightRef) || (focusAssetId && a.id === focusAssetId));
+      if (focus) openAsset(focus);
     } catch (e: any) {
       onNotify('error', 'Erro ao carregar activos', e.message);
     } finally {
@@ -59,6 +64,11 @@ export const AssetManagementModule: React.FC<{
 
   useEffect(() => {
     load();
+    if (can(user, 'cmdb', 'view')) {
+      apiFetch<{ items: any[] }>('/api/cmdb')
+        .then((r) => setCis(r.items))
+        .catch(() => undefined);
+    }
   }, []);
 
   const openAsset = async (asset: any) => {
@@ -122,8 +132,9 @@ export const AssetManagementModule: React.FC<{
 
   return (
     <ModuleFrame
-      title="Asset Management"
+      title="Activos & Configuração (CMDB)"
       description="Inventário patrimonial de computadores, servidores, redes, impressoras, software, licenças, garantias e etiqueta QR Code."
+      sections={sections}
       kpis={[
         { label: 'Total Activos', value: rows.length },
         { label: 'Activos', value: rows.filter((r) => r.status === 'Activo').length, tone: 'emerald' },
@@ -265,6 +276,33 @@ export const AssetManagementModule: React.FC<{
                 </div>
               </div>
 
+              {can(user, 'cmdb', 'view') && (
+                <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                  <p className="font-bold text-slate-800">Itens de configuração (CMDB) ligados</p>
+                  {cis.filter((c) => c.assetId === selected.id).length === 0 ? (
+                    <p className="text-[11px] text-slate-500">Nenhum CI aponta para este activo. Associe-o na área Configuração (CMDB).</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {cis
+                        .filter((c) => c.assetId === selected.id)
+                        .map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setSelected(null);
+                              onOpenCi?.(c.id);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-semibold hover:bg-indigo-100"
+                          >
+                            {c.ciCode} · {c.name} · <StatusTag value={c.operationalStatus} />
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Alterar Estado</label>
@@ -380,11 +418,15 @@ export const CmdbModule: React.FC<{
   user: AuthUser;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, onNotify, onOpenExport }) => {
+  sections?: Sections;
+  focusCiId?: number | null;
+  onOpenAsset?: (assetId: number) => void;
+}> = ({ user, onNotify, onOpenExport, sections, focusCiId, onOpenAsset }) => {
   const [data, setData] = useState<{ items: any[]; relationships: any[] }>({ items: [], relationships: [] });
+  const [assetList, setAssetList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('overview');
-  const [selectedCiId, setSelectedCiId] = useState<number | null>(null);
+  const [tab, setTab] = useState<ModuleSubTab>(focusCiId ? 'records' : 'overview');
+  const [selectedCiId, setSelectedCiId] = useState<number | null>(focusCiId ?? null);
   const [newCi, setNewCi] = useState({ name: '', ciType: 'Aplicação', criticality: 'Alta', environment: 'Produção' });
   const [relForm, setRelForm] = useState({ sourceCiId: '', targetCiId: '', relationshipType: 'Depende de', impactWeight: 'Alto', notes: '' });
 
@@ -407,6 +449,24 @@ export const CmdbModule: React.FC<{
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (can(user, 'asset-management', 'view')) {
+      apiFetch<any[]>('/api/assets')
+        .then(setAssetList)
+        .catch(() => undefined);
+    }
+  }, []);
+
+  const linkAsset = async (ciId: number, assetId: string) => {
+    try {
+      await apiFetch(`/api/cmdb/items/${ciId}`, { method: 'PATCH', body: JSON.stringify({ assetId: assetId || null }) });
+      onNotify('success', assetId ? 'Activo associado ao CI' : 'Associação removida');
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Erro ao associar activo', e.message);
+    }
+  };
 
   const handleCreateCi = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -465,8 +525,9 @@ export const CmdbModule: React.FC<{
 
   return (
     <ModuleFrame
-      title="CMDB / Configuration Management"
-      description="Configuration Items (CI), mapa interactivo de dependências e análise de impacto de alterações em sistemas críticos."
+      title="Activos & Configuração (CMDB)"
+      description="Configuration Items (CI), activos físicos associados, mapa de dependências e análise de impacto de alterações em sistemas críticos."
+      sections={sections}
       kpis={[
         { label: 'Total CIs', value: data.items.length },
         { label: 'Operacionais', value: data.items.filter((i) => i.operationalStatus === 'Operacional').length, tone: 'emerald' },
@@ -581,6 +642,34 @@ export const CmdbModule: React.FC<{
                     <p className="text-sm font-bold text-slate-900">{selectedCi.name}</p>
                     <p><strong>Responsável:</strong> {selectedCi.ownerName}</p>
                     <p><strong>Versão:</strong> {selectedCi.version} · <strong>Ambiente:</strong> {selectedCi.environment}</p>
+                    {(() => {
+                      const asset = assetList.find((a) => a.id === selectedCi.assetId);
+                      return (
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold text-slate-600">Activo físico</p>
+                          {asset ? (
+                            <button type="button" onClick={() => onOpenAsset?.(asset.id)} className="text-left text-[11px] font-semibold text-indigo-800 underline">
+                              {asset.assetTag} · {asset.name}
+                            </button>
+                          ) : (
+                            <p className="text-[11px] text-slate-500">{selectedCi.assetId ? `Activo #${selectedCi.assetId}` : 'Sem activo associado.'}</p>
+                          )}
+                          {can(user, 'cmdb', 'edit') && assetList.length > 0 && (
+                            <select
+                              value={selectedCi.assetId || ''}
+                              onChange={(e) => linkAsset(selectedCi.id, e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs"
+                              aria-label="Associar activo"
+                            >
+                              <option value="">— Sem activo —</option>
+                              {assetList.map((a) => (
+                                <option key={a.id} value={a.id}>{a.assetTag} · {a.name}</option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 mb-1">Estado Operacional</label>
                       <select

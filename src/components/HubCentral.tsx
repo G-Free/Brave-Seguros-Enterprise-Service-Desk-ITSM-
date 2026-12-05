@@ -24,6 +24,7 @@ import {
   Webhook,
 } from 'lucide-react';
 import { AuthUser, MODULES_CATALOG, ModuleCategory, ModuleId } from '../types/itsm';
+import { canViewModule } from '../lib/permissions';
 import { StatusTag } from './BrandUI';
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -57,19 +58,7 @@ export const HubCentral: React.FC<{
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ModuleCategory>('Todos');
 
-  const canAccess = (modId: string) => {
-    if (user.roleCode === 'super_admin') return true;
-    const perms = user.permissions;
-    if (!perms) return false;
-    const globalPerms = perms['*'];
-    if (globalPerms && (globalPerms.includes('*') || globalPerms.includes('view'))) {
-      return true;
-    }
-    const list = perms[modId];
-    return Boolean(list && (list.includes('*') || list.includes('view')));
-  };
-
-  const authorizedModules = MODULES_CATALOG.filter((m) => canAccess(m.id));
+  const authorizedModules = MODULES_CATALOG.filter((m) => !m.mergedInto && canViewModule(user, m.id));
   const filteredModules = authorizedModules.filter((m) => {
     if (selectedCategory !== 'Todos' && m.category !== selectedCategory) return false;
     if (search.trim()) {

@@ -14,6 +14,8 @@ import { AuthScreen } from './components/AuthScreen';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { GlobalShell } from './components/GlobalShell';
 import { HubCentral } from './components/HubCentral';
+import { canViewModule, navTarget } from './lib/permissions';
+import { PoliciesHubCard, PolicyReader, usePublishedPolicies } from './components/PolicyReader';
 // Code-splitting: each ITSM module (and the PDF/Excel exporter) loads on demand.
 const ServiceDeskModule = lazy(() => import('./modules/ServiceDeskModule').then((m) => ({ default: m.ServiceDeskModule })));
 const ChangeManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.ChangeManagementModule })));
@@ -21,8 +23,7 @@ const IncidentManagementModule = lazy(() => import('./modules/ItsmCoreModules').
 const ProblemManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.ProblemManagementModule })));
 const ServiceRequestModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.ServiceRequestModule })));
 const SlaManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.SlaManagementModule })));
-const AssetManagementModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.AssetManagementModule })));
-const CmdbModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.CmdbModule })));
+const AssetsConfigModule = lazy(() => import('./modules/AssetsConfigModule').then((m) => ({ default: m.AssetsConfigModule })));
 const KnowledgeBaseModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.KnowledgeBaseModule })));
 const ServiceCatalogModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.ServiceCatalogModule })));
 const ContractsVendorsModule = lazy(() => import('./modules/ContractsVendorsModule').then((m) => ({ default: m.ContractsVendorsModule })));
@@ -32,7 +33,7 @@ const ItFinancialModule = lazy(() => import('./modules/ItFinancialModule').then(
 const TrainingModule = lazy(() => import('./modules/TrainingModule').then((m) => ({ default: m.TrainingModule })));
 const ProjectsTasksModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ProjectsTasksModule })));
 const ReportsAndExecutiveModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ReportsAndExecutiveModule })));
-const RiskComplianceModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.RiskComplianceModule })));
+const RiskComplianceModule = lazy(() => import('./modules/RiskComplianceModule').then((m) => ({ default: m.RiskComplianceModule })));
 const SystemAdminModule = lazy(() => import('./modules/SystemAdminModule').then((m) => ({ default: m.SystemAdminModule })));
 const IntegrationsCommModule = lazy(() => import('./modules/IntegrationsCommModule').then((m) => ({ default: m.IntegrationsCommModule })));
 const DocumentPreviewModal = lazy(() => import('./components/DocumentPreviewModal').then((m) => ({ default: m.DocumentPreviewModal })));
@@ -52,6 +53,8 @@ export default function App() {
   const [exportPayload, setExportPayload] = useState<DocumentExportPayload | null>(null);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [assetSection, setAssetSection] = useState<'assets' | 'cmdb'>('assets');
+  const [policyReader, setPolicyReader] = useState<{ open: boolean; id: number | null }>({ open: false, id: null });
 
   const notify = useCallback(
     (type: ToastMessage['type'], title: string, description?: string) => {
@@ -146,7 +149,11 @@ export default function App() {
     notify('info', 'Sessão encerrada com segurança');
   }, [notify]);
 
-  const handleNavigate = useCallback((mod: ModuleId, ref?: string) => {
+  const handleNavigate = useCallback((mod: ModuleId | 'policies', ref?: string) => {
+    if (mod === 'policies') {
+      setPolicyReader({ open: true, id: ref && /^\d+$/.test(ref) ? Number(ref) : null });
+      return;
+    }
     if (mod === 'ai-assistant') {
       setAiDrawerOpen(true);
       return;
@@ -155,8 +162,12 @@ export default function App() {
       setPreselectedService(undefined);
     }
     setHighlightRef(ref);
-    setActiveModule(mod);
+    if (mod === 'cmdb') setAssetSection('cmdb');
+    else if (mod === 'asset-management') setAssetSection('assets');
+    setActiveModule(navTarget(mod) as ModuleId);
   }, []);
+
+  const publishedPolicies = usePublishedPolicies(Boolean(authUser && !authUser.mustChangePassword && authUser.id));
 
   useEffect(() => {
     document.title = APP_NAME;
@@ -200,26 +211,21 @@ export default function App() {
     );
   }
 
-  const canAccessModule = (modId: string) => {
-    if (authUser.roleCode === 'super_admin') return true;
-    const perms = authUser.permissions;
-    if (!perms) return false;
-    const globalPerms = perms['*'];
-    if (globalPerms && (globalPerms.includes('*') || globalPerms.includes('view'))) {
-      return true;
-    }
-    const list = perms[modId];
-    return Boolean(list && (list.includes('*') || list.includes('view')));
-  };
+  const canAccessModule = (modId: string) => canViewModule(authUser, modId);
 
   const renderActiveWorkspace = () => {
     if (activeModule === 'hub') {
       return (
+        <>
+        <div className="mb-4">
+          <PoliciesHubCard items={publishedPolicies.items} onOpen={() => setPolicyReader({ open: true, id: null })} />
+        </div>
         <HubCentral
           user={authUser}
           moduleMetrics={moduleMetrics}
           onNavigate={(mod) => handleNavigate(mod)}
         />
+        </>
       );
     }
 
@@ -264,6 +270,7 @@ export default function App() {
             onNotify={notify}
             onOpenExport={setExportPayload}
             onRefreshMetrics={refreshHubMetrics}
+            onNavigate={handleNavigate}
           />
         );
       case 'incident-management':
@@ -271,6 +278,7 @@ export default function App() {
           <IncidentManagementModule
             user={authUser}
             lookups={lookups}
+            highlightRef={highlightRef}
             onNotify={notify}
             onOpenExport={setExportPayload}
           />
@@ -301,6 +309,7 @@ export default function App() {
             onNotify={notify}
             onOpenExport={setExportPayload}
             onRefreshMetrics={refreshHubMetrics}
+            highlightRef={highlightRef}
           />
         );
       case 'sla-management':
@@ -312,19 +321,13 @@ export default function App() {
           />
         );
       case 'asset-management':
+      case 'cmdb':
         return (
-          <AssetManagementModule
+          <AssetsConfigModule
             user={authUser}
             lookups={lookups}
             highlightRef={highlightRef}
-            onNotify={notify}
-            onOpenExport={setExportPayload}
-          />
-        );
-      case 'cmdb':
-        return (
-          <CmdbModule
-            user={authUser}
+            initialSection={assetSection}
             onNotify={notify}
             onOpenExport={setExportPayload}
           />
@@ -387,6 +390,7 @@ export default function App() {
         return (
           <RiskComplianceModule
             user={authUser}
+            lookups={lookups}
             onNotify={notify}
             onOpenExport={setExportPayload}
           />
@@ -463,6 +467,16 @@ export default function App() {
           {renderActiveWorkspace()}
         </Suspense>
       </GlobalShell>
+
+      <PolicyReader
+        open={policyReader.open}
+        initialId={policyReader.id}
+        items={publishedPolicies.items}
+        user={authUser}
+        onNotify={notify}
+        onClose={() => setPolicyReader({ open: false, id: null })}
+        onChanged={publishedPolicies.reload}
+      />
 
       <Suspense fallback={null}>
         {exportPayload && (

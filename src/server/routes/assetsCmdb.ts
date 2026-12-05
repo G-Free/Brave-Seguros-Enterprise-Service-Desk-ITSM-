@@ -34,7 +34,7 @@ router.post('/assets', validate('POST /assets'), requireAuth, requirePermission(
       return res.status(400).json({ error: 'Nome, marca, modelo e número de série são obrigatórios.' });
     }
     const total = (await nextSeq('assets')) - 1; // concurrency-safe numbering
-    const assetTag = body.assetTag || `BS-AST-${String(total + 100).padStart(3, '0')}`;
+    const assetTag = body.assetTag || `BRV-AST-${String(total + 100).padStart(3, '0')}`;
 
     const [created] = await db
       .insert(assets)
@@ -139,6 +139,7 @@ router.post('/cmdb/items', validate('POST /cmdb/items'), requireAuth, requirePer
         ownerName: body.ownerName || req.authUser!.fullName,
         version: body.version || '1.0',
         environment: body.environment || 'Produção',
+        assetId: body.assetId ? Number(body.assetId) : null,
       })
       .returning();
     res.status(201).json(created);
@@ -183,6 +184,8 @@ router.patch('/cmdb/items/:id', validate('PATCH /cmdb/items/:id'), requireAuth, 
         criticality: body.criticality ?? existing.criticality,
         environment: body.environment ?? existing.environment,
         version: body.version ?? existing.version,
+        assetId: body.assetId !== undefined ? (body.assetId ? Number(body.assetId) : null) : existing.assetId,
+        updatedAt: new Date(),
       })
       .where(eq(configurationItems.id, id))
       .returning();

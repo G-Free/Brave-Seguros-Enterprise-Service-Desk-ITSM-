@@ -1,0 +1,57 @@
+import React, { useEffect, useState } from 'react';
+import type { DocumentExportPayload } from '../lib/exportDocs';
+import { can } from '../lib/permissions';
+import { AuthUser, LookupsData } from '../types/itsm';
+import { AssetManagementModule, CmdbModule } from './AssetsAndServicesModules';
+
+type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
+
+/** Activos & Configuração: asset inventory and CMDB in one module, linked both ways. */
+export const AssetsConfigModule: React.FC<{
+  user: AuthUser;
+  lookups: LookupsData;
+  highlightRef?: string;
+  initialSection?: 'assets' | 'cmdb';
+  onNotify: NotifyFn;
+  onOpenExport: (p: DocumentExportPayload) => void;
+}> = ({ user, lookups, highlightRef, initialSection = 'assets', onNotify, onOpenExport }) => {
+  const canAssets = can(user, 'asset-management', 'view');
+  const canCmdb = can(user, 'cmdb', 'view');
+  const fallback = canAssets ? 'assets' : 'cmdb';
+  const [section, setSection] = useState<'assets' | 'cmdb'>(initialSection === 'cmdb' && canCmdb ? 'cmdb' : fallback);
+  const [focus, setFocus] = useState<{ assetId?: number; ciId?: number; n: number }>({ n: 0 });
+
+  useEffect(() => {
+    setSection(initialSection === 'cmdb' && canCmdb ? 'cmdb' : fallback);
+  }, [initialSection]);
+
+  const options = [
+    ...(canAssets ? [{ value: 'assets', label: 'Activos' }] : []),
+    ...(canCmdb ? [{ value: 'cmdb', label: 'Configuração (CMDB)' }] : []),
+  ];
+  const sections = { value: section, options, onChange: (v: string) => setSection(v as 'assets' | 'cmdb') };
+
+  return section === 'assets' ? (
+    <AssetManagementModule
+      key={`a${focus.n}`}
+      user={user}
+      lookups={lookups}
+      highlightRef={highlightRef}
+      onNotify={onNotify}
+      onOpenExport={onOpenExport}
+      sections={sections}
+      focusAssetId={focus.assetId}
+      onOpenCi={canCmdb ? (ciId) => { setFocus({ ciId, n: focus.n + 1 }); setSection('cmdb'); } : undefined}
+    />
+  ) : (
+    <CmdbModule
+      key={`c${focus.n}`}
+      user={user}
+      onNotify={onNotify}
+      onOpenExport={onOpenExport}
+      sections={sections}
+      focusCiId={focus.ciId}
+      onOpenAsset={canAssets ? (assetId) => { setFocus({ assetId, n: focus.n + 1 }); setSection('assets'); } : undefined}
+    />
+  );
+};

@@ -19,7 +19,11 @@ import {
   sendPage,
   nextSeq,
   notifyModuleTeam,
+  tickets,
+  canAccessTicket,
+  serviceCatalog,
 } from './shared.ts';
+import { addTicketHistory, createLinkedTicket, syncTicketStatus } from '../ticketLinks.ts';
 import type { AuthRequest } from './shared.ts';
 
 export const router = Router();
@@ -72,10 +76,25 @@ router.post('/service-requests', validate('POST /service-requests'), requireAuth
       ...(targetDeptName ? { 'Área / Departamento Destino': targetDeptName } : {}),
     };
 
+    const linkedTicket = await createLinkedTicket(
+      {
+        type: 'Pedido',
+        title: body.requestType,
+        description: Object.entries(enrichedFormData).map(([k, v]) => `${k}: ${v}`).join('\n'),
+        category: 'Pedido de Serviço',
+        requesterId: user.id,
+        requesterName: user.fullName,
+        departmentId: user.departmentId,
+        origin: 'Pedidos de Serviço',
+      },
+      { id: user.id, fullName: user.fullName }
+    );
+
     const [created] = await db
       .insert(serviceRequests)
       .values({
         requestCode,
+        ticketId: linkedTicket.id,
         catalogItemId: body.catalogItemId ? Number(body.catalogItemId) : null,
         requesterId: user.id,
         requesterName: user.fullName,
@@ -114,7 +133,8 @@ router.post('/service-requests', validate('POST /service-requests'), requireAuth
       entityId: created.requestCode,
     });
 
-    res.status(201).json(created);
+    await addTicketHistory(linkedTicket.id, { id: user.id, fullName: user.fullName }, 'Pedido de serviço', '', `${created.requestCode} ligado ao ticket`);
+    res.status(201).json({ ...created, ticketNumber: linkedTicket.ticketNumber });
   } catch (err) {
     console.error('POST service request error:', err);
     res.status(500).json({ error: 'Erro ao submeter pedido de serviço.' });
@@ -268,6 +288,13 @@ router.patch('/service-requests/:id', validate('PATCH /service-requests/:id'), r
       .where(eq(serviceRequests.id, id))
       .returning();
 
+    const actor = { id: req.authUser!.id, fullName: req.authUser!.fullName };
+    if (updated.fulfillmentStatus === 'Concluído' && existing.fulfillmentStatus !== 'Concluído') {
+      await syncTicketStatus(updated.ticketId, 'Resolvido', actor, `pedido ${existing.requestCode} concluído`);
+    } else if (updated.approvalStatus === 'Rejeitado' && existing.approvalStatus !== 'Rejeitado') {
+      await syncTicketStatus(updated.ticketId, 'Encerrado', actor, `pedido ${existing.requestCode} rejeitado`);
+    }
+
     await recordAuditLog({
       actorId: req.authUser!.id,
       actorEmail: req.authUser!.email,
@@ -281,5 +308,64 @@ router.patch('/service-requests/:id', validate('PATCH /service-requests/:id'), r
   } catch (err) {
     console.error('PATCH service request error:', err);
     res.status(500).json({ error: 'Erro ao actualizar pedido.' });
+  }
+});
+
+/** Convert a Service Desk ticket into a service request (catalogue/approval flow), keeping the link. */
+router.post('/tickets/:id/convert-request', validate('POST /tickets/:id/convert-request'), requireAuth, requirePermission('service-desk', 'edit'), async (req: AuthRequest, res) => {
+  try {
+    const user = req.authUser!;
+    if (user.roleCode !== 'super_admin' && !hasPermission(user.permissions, 'service-requests', 'create')) {
+      return res.status(403).json({ error: 'Sem permissão para criar pedidos de serviço.' });
+    }
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const [t] = await db.select().from(tickets).where(eq(tickets.id, id));
+    if (!t || !canAccessTicket(user, t)) return res.status(404).json({ error: 'Ticket não encontrado.' });
+    if (['Resolvido', 'Encerrado', 'Cancelado'].includes(t.status)) return res.status(409).json({ error: 'O ticket já está fechado.' });
+    const [already] = await db.select({ code: serviceRequests.requestCode }).from(serviceRequests).where(eq(serviceRequests.ticketId, id));
+    if (already) return res.status(409).json({ error: `Já convertido no pedido ${already.code}.` });
+    let catalogItemId: number | null = req.body.catalogItemId ? Number(req.body.catalogItemId) : null;
+    let requestType = String(req.body.requestType || '').trim();
+    if (catalogItemId) {
+      const [item] = await db.select().from(serviceCatalog).where(eq(serviceCatalog.id, catalogItemId));
+      if (!item) return res.status(400).json({ error: 'Serviço do catálogo inexistente.' });
+      requestType = requestType || item.name;
+    } else catalogItemId = null;
+    requestType = requestType || t.title;
+
+    const total = (await nextSeq('service_requests')) - 1;
+    const requestCode = nextYearCode('REQ', total + 103);
+    const [created] = await db
+      .insert(serviceRequests)
+      .values({
+        requestCode,
+        ticketId: id,
+        catalogItemId,
+        requesterId: t.requesterId,
+        requesterName: t.requesterName,
+        departmentId: t.departmentId,
+        requestType,
+        formDataJson: { 'Origem do Pedido': `Service Desk (${t.ticketNumber})`, Descrição: t.description.slice(0, 2000) },
+        approvalStatus: 'Pendente',
+        fulfillmentStatus: 'Em Fila',
+        workflowStage: 'Aprovação do Responsável',
+      })
+      .returning();
+    await db.update(tickets).set({ type: 'Pedido', updatedAt: new Date() }).where(eq(tickets.id, id));
+    await addTicketHistory(id, { id: user.id, fullName: user.fullName }, 'Pedido de serviço', '', `Convertido em ${created.requestCode}`);
+    await recordAuditLog({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.roleName,
+      operation: 'CONVERT',
+      entityType: 'Ticket',
+      entityId: t.ticketNumber,
+      newValue: { serviceRequest: created.requestCode },
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    console.error('Convert ticket error:', err);
+    res.status(500).json({ error: 'Erro ao converter o ticket.' });
   }
 });
