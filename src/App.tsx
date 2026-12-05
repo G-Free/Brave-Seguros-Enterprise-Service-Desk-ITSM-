@@ -35,13 +35,13 @@ const SlaManagementModule = lazy(() => import('./modules/ItsmCoreModules').then(
 const AssetsConfigModule = lazy(() => import('./modules/AssetsConfigModule').then((m) => ({ default: m.AssetsConfigModule })));
 const KnowledgeBaseModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.KnowledgeBaseModule })));
 const ServiceCatalogModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.ServiceCatalogModule })));
-const ContractsVendorsModule = lazy(() => import('./modules/ContractsVendorsModule').then((m) => ({ default: m.ContractsVendorsModule })));
-const ItOperationsModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.ItOperationsModule })));
+const ContractsVendorsModule = lazy(() => import('./modules/SuiteWrappers').then((m) => ({ default: m.ContractsSuite })));
+const ItOperationsModule = lazy(() => import('./modules/SuiteWrappers').then((m) => ({ default: m.OperationsSuite })));
 const UserAccessModule = lazy(() => import('./modules/UserAccessModule').then((m) => ({ default: m.UserAccessModule })));
-const ItFinancialModule = lazy(() => import('./modules/ItFinancialModule').then((m) => ({ default: m.ItFinancialModule })));
+const ItFinancialModule = lazy(() => import('./modules/SuiteWrappers').then((m) => ({ default: m.FinancialSuite })));
 const SupportPortalModule = lazy(() => import('./modules/SupportPortalModule').then((m) => ({ default: m.SupportPortalModule })));
 const TrainingModule = lazy(() => import('./modules/TrainingModule').then((m) => ({ default: m.TrainingModule })));
-const ProjectsTasksModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ProjectsTasksModule })));
+const ProjectsTasksModule = lazy(() => import('./modules/SuiteWrappers').then((m) => ({ default: m.ProjectsSuite })));
 const ReportsAndExecutiveModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ReportsAndExecutiveModule })));
 const RiskComplianceModule = lazy(() => import('./modules/RiskComplianceModule').then((m) => ({ default: m.RiskComplianceModule })));
 const SystemAdminModule = lazy(() => import('./modules/SystemAdminModule').then((m) => ({ default: m.SystemAdminModule })));
@@ -378,6 +378,7 @@ export default function App() {
         return (
           <ContractsVendorsModule
             user={authUser}
+            lookups={lookups}
             onNotify={notify}
             onOpenExport={setExportPayload}
           />

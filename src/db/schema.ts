@@ -125,6 +125,8 @@ export const serviceCatalog = pgTable('service_catalog', {
   approvalRequired: boolean('approval_required').notNull().default(false),
   dependenciesText: text('dependencies_text').notNull().default(''),
   publicationStatus: text('publication_status').notNull().default('Publicado'), // Publicado | Rascunho | Arquivado
+  fulfillmentTasksJson: jsonb('fulfillment_tasks_json').$type<string[]>().notNull().default([]),
+  estimatedCost: numeric('estimated_cost', { precision: 15, scale: 2 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -283,6 +285,9 @@ export const tickets = pgTable(
     requesterConfirmedAt: timestamp('requester_confirmed_at'),
     reopenCount: integer('reopen_count').notNull().default(0),
     kbArticleId: integer('kb_article_id'),
+    problemId: integer('problem_id'),
+    slaWarnedAt: timestamp('sla_warned_at'),
+    slaBreachedAt: timestamp('sla_breached_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
@@ -422,6 +427,13 @@ export const changes = pgTable('changes', {
   conflictDetected: boolean('conflict_detected').notNull().default(false),
   executionNotes: text('execution_notes').default(''),
   postValidation: text('post_validation').default(''),
+  testPlan: text('test_plan').notNull().default(''),
+  testResults: text('test_results').notNull().default(''),
+  testStatus: text('test_status').notNull().default('Por testar'), // Por testar | Aprovado em testes | Falhou nos testes
+  implementationOutcome: text('implementation_outcome').notNull().default(''), // Sucesso | Sucesso parcial | Falhou | Revertida
+  rollbackExecuted: boolean('rollback_executed').notNull().default(false),
+  rollbackNotes: text('rollback_notes').notNull().default(''),
+  closedAt: timestamp('closed_at'),
   status: text('status').notNull().default('Submetida'), // Submetida | Avaliação | Aprovada | Agendada | Em Execução | Validação | Concluída | Rejeitada
   requesterName: text('requester_name').notNull(),
   serviceId: integer('service_id').references(() => serviceCatalog.id),
@@ -443,6 +455,12 @@ export const serviceRequests = pgTable('service_requests', {
   approverName: text('approver_name').default(''),
   fulfillmentStatus: text('fulfillment_status').notNull().default('Em Fila'), // Em Fila | Em Execução | Concluído | Cancelado
   workflowStage: text('workflow_stage').notNull().default('Aprovação do Responsável'),
+  estimatedCost: numeric('estimated_cost', { precision: 15, scale: 2 }),
+  costCenter: text('cost_center').notNull().default(''),
+  costApprovalStatus: text('cost_approval_status').notNull().default('Não requerida'), // Não requerida | Pendente | Aprovada | Rejeitada
+  costApproverId: integer('cost_approver_id').references(() => users.id),
+  costApprovedAt: timestamp('cost_approved_at'),
+  costApprovalNote: text('cost_approval_note').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -531,6 +549,9 @@ export const risks = pgTable('risks', {
   auditFinding: text('audit_finding').default(''),
   actionPlan: text('action_plan').default(''),
   dueDate: text('due_date').notNull(),
+  residualLikelihood: integer('residual_likelihood'),
+  residualImpact: integer('residual_impact'),
+  treatment: text('treatment').notNull().default('Mitigar'), // Mitigar | Aceitar | Transferir | Evitar
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -550,6 +571,7 @@ export const projects = pgTable('projects', {
   currency: text('currency').notNull().default('AOA'),
   linkedRefs: text('linked_refs').default(''),
   risksSummary: text('risks_summary').default(''),
+  sponsorName: text('sponsor_name').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -567,6 +589,8 @@ export const projectTasks = pgTable('project_tasks', {
   progressPct: integer('progress_pct').notNull().default(0),
   isMilestone: boolean('is_milestone').notNull().default(false),
   dependsOnTaskId: integer('depends_on_task_id'),
+  description: text('description').notNull().default(''),
+  completedAt: timestamp('completed_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -840,4 +864,282 @@ export const policyAcknowledgements = pgTable(
     acknowledgedAt: timestamp('acknowledged_at').defaultNow().notNull(),
   },
   (t) => [uniqueIndex('policy_ack_doc_ver_user_uq').on(t.documentId, t.version, t.userId), index('policy_ack_user_idx').on(t.userId)]
+);
+
+// ---------------------------------------------------------------------------
+// Software licences and usage rights (Contracts & Licences)
+export const softwareLicenses = pgTable('software_licenses', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  publisher: text('publisher').notNull().default(''),
+  vendorId: integer('vendor_id').references(() => vendors.id),
+  contractId: integer('contract_id').references(() => contracts.id),
+  licenseType: text('license_type').notNull().default('Por utilizador'), // Por utilizador | Por dispositivo | Por núcleo | Subscrição | Site
+  quantity: integer('quantity').notNull().default(1),
+  unitCost: numeric('unit_cost', { precision: 15, scale: 2 }).notNull().default('0'),
+  annualCost: numeric('annual_cost', { precision: 15, scale: 2 }).notNull().default('0'),
+  currency: text('currency').notNull().default('AOA'),
+  startDate: text('start_date').notNull().default(''),
+  endDate: text('end_date').notNull().default(''),
+  renewalAlertDays: integer('renewal_alert_days').notNull().default(60),
+  usageRights: text('usage_rights').notNull().default(''),
+  keyReference: text('key_reference').notNull().default(''),
+  status: text('status').notNull().default('Activa'), // Activa | A expirar | Expirada | Cancelada
+  serviceId: integer('service_id').references(() => serviceCatalog.id),
+  departmentId: integer('department_id').references(() => departments.id),
+  alertedAt: timestamp('alerted_at'),
+  notes: text('notes').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const licenseAssignments = pgTable(
+  'license_assignments',
+  {
+    id: serial('id').primaryKey(),
+    licenseId: integer('license_id').references(() => softwareLicenses.id, { onDelete: 'cascade' }).notNull(),
+    assetId: integer('asset_id').references(() => assets.id),
+    userId: integer('user_id').references(() => users.id),
+    assignedById: integer('assigned_by_id').references(() => users.id),
+    notes: text('notes').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('license_assignments_license_idx').on(t.licenseId)]
+);
+
+// ---------------------------------------------------------------------------
+// IT financial management: budget, purchase orders, investment cases
+export const budgets = pgTable('budgets', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  fiscalYear: integer('fiscal_year').notNull(),
+  name: text('name').notNull(),
+  recordType: text('record_type').notNull().default('OPEX'), // OPEX | CAPEX
+  category: text('category').notNull().default('Infra-estrutura'),
+  departmentId: integer('department_id').references(() => departments.id),
+  serviceId: integer('service_id').references(() => serviceCatalog.id),
+  plannedAmount: numeric('planned_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  currency: text('currency').notNull().default('AOA'),
+  ownerName: text('owner_name').notNull().default(''),
+  status: text('status').notNull().default('Proposto'), // Proposto | Aprovado | Revisto | Fechado
+  notes: text('notes').notNull().default(''),
+  createdById: integer('created_by_id').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const purchaseOrders = pgTable('purchase_orders', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  title: text('title').notNull(),
+  justification: text('justification').notNull().default(''),
+  vendorId: integer('vendor_id').references(() => vendors.id),
+  budgetId: integer('budget_id').references(() => budgets.id),
+  departmentId: integer('department_id').references(() => departments.id),
+  serviceId: integer('service_id').references(() => serviceCatalog.id),
+  projectId: integer('project_id').references(() => projects.id),
+  linesJson: jsonb('lines_json').$type<Array<{ description: string; quantity: number; unitPrice: number; createAsset?: boolean; assetCategory?: string }>>().notNull().default([]),
+  totalAmount: numeric('total_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  currency: text('currency').notNull().default('AOA'),
+  recordType: text('record_type').notNull().default('CAPEX'),
+  status: text('status').notNull().default('Rascunho'), // Rascunho | Pendente aprovação | Aprovada | Encomendada | Recebida | Rejeitada | Cancelada
+  requestedById: integer('requested_by_id').references(() => users.id),
+  requestedByName: text('requested_by_name').notNull().default(''),
+  approvedById: integer('approved_by_id').references(() => users.id),
+  approvedAt: timestamp('approved_at'),
+  decisionNote: text('decision_note').notNull().default(''),
+  expectedDate: text('expected_date').notNull().default(''),
+  orderedAt: timestamp('ordered_at'),
+  receivedAt: timestamp('received_at'),
+  invoiceRef: text('invoice_ref').notNull().default(''),
+  financialRecordId: integer('financial_record_id').references(() => financialRecords.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const investmentCases = pgTable('investment_cases', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  departmentId: integer('department_id').references(() => departments.id),
+  serviceId: integer('service_id').references(() => serviceCatalog.id),
+  projectId: integer('project_id').references(() => projects.id),
+  capex: numeric('capex', { precision: 15, scale: 2 }).notNull().default('0'),
+  annualOpex: numeric('annual_opex', { precision: 15, scale: 2 }).notNull().default('0'),
+  annualBenefit: numeric('annual_benefit', { precision: 15, scale: 2 }).notNull().default('0'),
+  years: integer('years').notNull().default(3),
+  discountRate: numeric('discount_rate', { precision: 6, scale: 2 }).notNull().default('15'),
+  currency: text('currency').notNull().default('AOA'),
+  status: text('status').notNull().default('Em análise'), // Em análise | Aprovado | Rejeitado | Em execução | Concluído
+  ownerName: text('owner_name').notNull().default(''),
+  createdById: integer('created_by_id').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ---------------------------------------------------------------------------
+// GRC: control library, control tests, compliance obligations
+export const controls = pgTable('controls', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  framework: text('framework').notNull().default('ISO 27001'),
+  domain: text('domain').notNull().default('Controlo de acessos'),
+  controlType: text('control_type').notNull().default('Preventivo'), // Preventivo | Detectivo | Correctivo
+  nature: text('nature').notNull().default('Manual'), // Manual | Automático | Semi-automático
+  frequency: text('frequency').notNull().default('Trimestral'),
+  ownerName: text('owner_name').notNull().default(''),
+  designEffectiveness: text('design_effectiveness').notNull().default('Não avaliado'),
+  operatingEffectiveness: text('operating_effectiveness').notNull().default('Não avaliado'),
+  lastTestedAt: text('last_tested_at').notNull().default(''),
+  nextTestDue: text('next_test_due').notNull().default(''),
+  status: text('status').notNull().default('Activo'), // Activo | Em implementação | Desactivado
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const riskControls = pgTable(
+  'risk_controls',
+  {
+    id: serial('id').primaryKey(),
+    riskId: integer('risk_id').references(() => risks.id, { onDelete: 'cascade' }).notNull(),
+    controlId: integer('control_id').references(() => controls.id, { onDelete: 'cascade' }).notNull(),
+  },
+  (t) => [uniqueIndex('risk_controls_pair_idx').on(t.riskId, t.controlId)]
+);
+
+export const controlTests = pgTable(
+  'control_tests',
+  {
+    id: serial('id').primaryKey(),
+    controlId: integer('control_id').references(() => controls.id, { onDelete: 'cascade' }).notNull(),
+    testDate: text('test_date').notNull(),
+    testerId: integer('tester_id').references(() => users.id),
+    testerName: text('tester_name').notNull(),
+    method: text('method').notNull().default('Inspecção'), // Inspecção | Observação | Reexecução | Inquérito
+    sampleSize: integer('sample_size').notNull().default(0),
+    exceptions: integer('exceptions').notNull().default(0),
+    result: text('result').notNull(), // Eficaz | Eficaz com reservas | Ineficaz
+    findings: text('findings').notNull().default(''),
+    evidenceRef: text('evidence_ref').notNull().default(''),
+    actionPlan: text('action_plan').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('control_tests_control_idx').on(t.controlId)]
+);
+
+export const complianceObligations = pgTable('compliance_obligations', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  title: text('title').notNull(),
+  source: text('source').notNull().default('Regulador'), // Lei | Regulador | Contrato | Norma interna
+  regulator: text('regulator').notNull().default(''),
+  reference: text('reference').notNull().default(''),
+  description: text('description').notNull().default(''),
+  ownerName: text('owner_name').notNull().default(''),
+  frequency: text('frequency').notNull().default('Anual'), // Única | Mensal | Trimestral | Semestral | Anual
+  nextDueDate: text('next_due_date').notNull().default(''),
+  lastCompletedAt: text('last_completed_at').notNull().default(''),
+  evidenceRef: text('evidence_ref').notNull().default(''),
+  status: text('status').notNull().default('Em curso'), // Cumprida | Em curso | Em atraso | Não aplicável
+  controlIdsJson: jsonb('control_ids_json').$type<number[]>().notNull().default([]),
+  alertedAt: timestamp('alerted_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ---------------------------------------------------------------------------
+// Projects: costs and project risks
+export const projectCosts = pgTable(
+  'project_costs',
+  {
+    id: serial('id').primaryKey(),
+    projectId: integer('project_id').references(() => projects.id, { onDelete: 'cascade' }).notNull(),
+    description: text('description').notNull(),
+    category: text('category').notNull().default('Serviços'), // Recursos humanos | Serviços | Equipamento | Licenças | Outros
+    plannedAmount: numeric('planned_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+    actualAmount: numeric('actual_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+    costDate: text('cost_date').notNull().default(''),
+    vendorId: integer('vendor_id').references(() => vendors.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('project_costs_project_idx').on(t.projectId)]
+);
+
+export const projectRisks = pgTable(
+  'project_risks',
+  {
+    id: serial('id').primaryKey(),
+    projectId: integer('project_id').references(() => projects.id, { onDelete: 'cascade' }).notNull(),
+    title: text('title').notNull(),
+    probability: integer('probability').notNull().default(3),
+    impact: integer('impact').notNull().default(3),
+    mitigation: text('mitigation').notNull().default(''),
+    ownerName: text('owner_name').notNull().default(''),
+    status: text('status').notNull().default('Aberto'), // Aberto | Em mitigação | Fechado | Materializado
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('project_risks_project_idx').on(t.projectId)]
+);
+
+// ---------------------------------------------------------------------------
+// Event management (ITOM): monitoring alerts, correlation and automatic incidents
+export const eventRules = pgTable('event_rules', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  sortOrder: integer('sort_order').notNull().default(100),
+  matchSource: text('match_source').notNull().default(''),
+  matchSeverity: text('match_severity').notNull().default(''),
+  matchText: text('match_text').notNull().default(''),
+  action: text('action').notNull().default('Criar incidente'), // Criar incidente | Criar ticket | Apenas registar | Ignorar
+  category: text('category').notNull().default('Infra-estrutura'),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const monitoringEvents = pgTable(
+  'monitoring_events',
+  {
+    id: serial('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    source: text('source').notNull().default('Manual'),
+    nodeName: text('node_name').notNull(),
+    ciId: integer('ci_id').references(() => configurationItems.id),
+    itOperationId: integer('it_operation_id').references(() => itOperations.id),
+    severity: text('severity').notNull().default('Aviso'), // Crítico | Maior | Menor | Aviso | Informação
+    message: text('message').notNull(),
+    dedupeKey: text('dedupe_key').notNull(),
+    occurrences: integer('occurrences').notNull().default(1),
+    firstSeenAt: timestamp('first_seen_at').defaultNow().notNull(),
+    lastSeenAt: timestamp('last_seen_at').defaultNow().notNull(),
+    status: text('status').notNull().default('Aberto'), // Aberto | Reconhecido | Resolvido | Ignorado
+    ruleId: integer('rule_id'),
+    ticketId: integer('ticket_id').references(() => tickets.id),
+    incidentId: integer('incident_id').references(() => incidents.id),
+    acknowledgedById: integer('acknowledged_by_id').references(() => users.id),
+    acknowledgedAt: timestamp('acknowledged_at'),
+    resolvedAt: timestamp('resolved_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('monitoring_events_dedupe_idx').on(t.dedupeKey), index('monitoring_events_status_idx').on(t.status)]
+);
+
+// ---------------------------------------------------------------------------
+// Service requests: fulfilment tasks (multi-team)
+export const requestTasks = pgTable(
+  'request_tasks',
+  {
+    id: serial('id').primaryKey(),
+    requestId: integer('request_id').references(() => serviceRequests.id, { onDelete: 'cascade' }).notNull(),
+    seq: integer('seq').notNull().default(1),
+    title: text('title').notNull(),
+    teamId: integer('team_id').references(() => teams.id),
+    assigneeId: integer('assignee_id').references(() => users.id),
+    assigneeName: text('assignee_name').notNull().default(''),
+    status: text('status').notNull().default('Pendente'), // Pendente | Em curso | Concluída | Cancelada
+    dependsOnPrevious: boolean('depends_on_previous').notNull().default(true),
+    notes: text('notes').notNull().default(''),
+    completedAt: timestamp('completed_at'),
+    completedById: integer('completed_by_id').references(() => users.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('request_tasks_request_idx').on(t.requestId)]
 );

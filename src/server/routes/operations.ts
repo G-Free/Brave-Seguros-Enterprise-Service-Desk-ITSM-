@@ -30,6 +30,7 @@ import {
   and,
 } from './shared.ts';
 import { attachments } from '../../db/schema.ts';
+import { dependencyBlocker, recomputeProjectProgress } from './delivery.ts';
 import type { AuthRequest } from './shared.ts';
 
 export const router = Router();
@@ -510,6 +511,13 @@ router.patch('/tasks/:id', validate('PATCH /tasks/:id'), requireAuth, requirePer
     const id = parseId(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID inválido.' });
     const body = req.body;
+    const [current] = await db.select().from(projectTasks).where(eq(projectTasks.id, id));
+    if (!current) return res.status(404).json({ error: 'Tarefa não encontrada.' });
+    if (body.status && body.status !== 'Por Fazer') {
+      const siblings = await db.select().from(projectTasks).where(eq(projectTasks.projectId, current.projectId));
+      const blocker = dependencyBlocker(current, siblings);
+      if (blocker) return res.status(409).json({ error: `Bloqueada: depende de "${blocker.title}", ainda por concluir.` });
+    }
     const nextProgress = body.status === 'Concluído' ? 100 : body.status === 'Por Fazer' ? 0 : body.progressPct ?? 50;
     const [updated] = await db
       .update(projectTasks)
@@ -517,13 +525,7 @@ router.patch('/tasks/:id', validate('PATCH /tasks/:id'), requireAuth, requirePer
       .where(eq(projectTasks.id, id))
       .returning();
 
-    if (updated) {
-      const siblingTasks = await db.select().from(projectTasks).where(eq(projectTasks.projectId, updated.projectId));
-      const avg = siblingTasks.length
-        ? Math.round(siblingTasks.reduce((acc, t) => acc + t.progressPct, 0) / siblingTasks.length)
-        : 0;
-      await db.update(projects).set({ progressPct: avg }).where(eq(projects.id, updated.projectId));
-    }
+    if (updated) await recomputeProjectProgress(updated.projectId);
     res.json(updated);
   } catch (err) {
     console.error('PATCH task error:', err);

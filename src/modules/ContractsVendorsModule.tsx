@@ -61,7 +61,8 @@ export const ContractsVendorsModule: React.FC<{
   user: AuthUser;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, onNotify, onOpenExport }) => {
+  sections?: { value: string; options: Array<{ value: string; label: string }>; onChange: (v: string) => void };
+}> = ({ user, onNotify, onOpenExport, sections}) => {
   const [data, setData] = useState<{ vendors: any[]; contracts: any[] }>({ vendors: [], contracts: [] });
   const [contractDocs, setContractDocs] = useState<DocCounts>({});
   const [vendorDocs, setVendorDocs] = useState<DocCounts>({});
@@ -206,6 +207,7 @@ export const ContractsVendorsModule: React.FC<{
 
   return (
     <ModuleFrame
+      sections={sections}
       title="Contract & Vendor Management"
       description="Registo de fornecedores (incluindo os que só enviaram proposta), contratos, valores, vigências, renovações, SLA e documentos assinados."
       alerts={[

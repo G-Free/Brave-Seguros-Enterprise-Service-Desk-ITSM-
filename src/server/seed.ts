@@ -114,7 +114,7 @@ export async function ensureSeeded(): Promise<void> {
 /** Aligns the code_seq_* sequences with the rows already present (run after seeding/imports). */
 export async function syncCodeSequences(): Promise<void> {
   await db.execute(sql.raw(`DO $$ DECLARE t text; BEGIN
-    FOREACH t IN ARRAY ARRAY['workflows','assets','configuration_items','incidents','problems','changes','it_operations','vendors','contracts','financial_records','risks','projects','service_requests','tickets','knowledge_articles','service_catalog','trainings','policy_documents'] LOOP
+    FOREACH t IN ARRAY ARRAY['workflows','assets','configuration_items','incidents','problems','changes','it_operations','vendors','contracts','financial_records','risks','projects','service_requests','tickets','knowledge_articles','service_catalog','trainings','policy_documents','software_licenses','budgets','purchase_orders','investment_cases','controls','compliance_obligations','monitoring_events'] LOOP
       EXECUTE format('SELECT setval(%L, GREATEST((SELECT count(*) FROM %I), 1), (SELECT count(*) FROM %I) > 0)', 'code_seq_' || t, t, t);
     END LOOP;
   END $$;`));

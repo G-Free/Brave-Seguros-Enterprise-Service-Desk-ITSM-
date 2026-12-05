@@ -24,6 +24,8 @@ import { router as attachmentsRoutes } from './routes/attachments.ts';
 import { router as trainingRoutes } from './routes/training.ts';
 import { router as policyRoutes } from './routes/policies.ts';
 import { router as ticketFlowRoutes } from './routes/ticketFlow.ts';
+import { router as governanceRoutes } from './routes/governance.ts';
+import { router as deliveryRoutes } from './routes/delivery.ts';
 
 /** Composition root: one router per ITSM module (see src/server/routes). */
 export const apiRouter = Router();
@@ -36,6 +38,9 @@ apiRouter.use(slaRoutes);
 apiRouter.use(assetsCmdbRoutes);
 apiRouter.use(knowledgeCatalogRoutes);
 apiRouter.use(usersRbacRoutes);
+// Registered before operations so /financial/cost-analysis is not taken as /financial/:id.
+apiRouter.use(governanceRoutes);
+apiRouter.use(deliveryRoutes);
 apiRouter.use(operationsRoutes);
 apiRouter.use(reportsRoutes);
 apiRouter.use(adminRoutes);

@@ -33,6 +33,9 @@ import {
 } from './shared.ts';
 import { addTicketHistory, createLinkedTicket, syncTicketStatus } from '../ticketLinks.ts';
 import type { AuthRequest } from './shared.ts';
+import { and, inArray } from 'drizzle-orm';
+import { requestTasks } from '../../db/schema.ts';
+import { initFulfilment } from './delivery.ts';
 
 export const router = Router();
 
@@ -142,7 +145,9 @@ router.post('/service-requests', validate('POST /service-requests'), requireAuth
     });
 
     await addTicketHistory(linkedTicket.id, { id: user.id, fullName: user.fullName }, 'Pedido de serviço', '', `${created.requestCode} ligado ao ticket`);
-    res.status(201).json({ ...created, ticketNumber: linkedTicket.ticketNumber });
+    await initFulfilment(created, body.estimatedCost !== undefined && body.estimatedCost !== '' ? Number(body.estimatedCost) : null);
+    const [fresh] = await db.select().from(serviceRequests).where(eq(serviceRequests.id, created.id));
+    res.status(201).json({ ...fresh, ticketNumber: linkedTicket.ticketNumber });
   } catch (err) {
     console.error('POST service request error:', err);
     res.status(500).json({ error: 'Erro ao submeter pedido de serviço.' });
@@ -283,6 +288,13 @@ router.patch('/service-requests/:id', validate('PATCH /service-requests/:id'), r
     // Rule: prevent execution until approved
     if (body.fulfillmentStatus === 'Concluído' && (body.approvalStatus ?? existing.approvalStatus) !== 'Aprovado') {
       return res.status(409).json({ error: 'Regra de negócio: o pedido requer aprovação antes da execução/conclusão.' });
+    }
+    if (['Em Execução', 'Concluído'].includes(body.fulfillmentStatus) && existing.costApprovalStatus === 'Pendente') {
+      return res.status(409).json({ error: 'Aguarda a aprovação de custo do centro de custo.' });
+    }
+    if (body.fulfillmentStatus === 'Concluído') {
+      const open = await db.select({ id: requestTasks.id }).from(requestTasks).where(and(eq(requestTasks.requestId, id), inArray(requestTasks.status, ['Pendente', 'Em curso'])));
+      if (open.length) return res.status(409).json({ error: `Há ${open.length} tarefa(s) de execução por concluir.` });
     }
 
     const [updated] = await db

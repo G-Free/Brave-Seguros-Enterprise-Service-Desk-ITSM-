@@ -51,7 +51,8 @@ export const ItFinancialModule: React.FC<{
   lookups: LookupsData;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, lookups, onNotify, onOpenExport }) => {
+  sections?: { value: string; options: Array<{ value: string; label: string }>; onChange: (v: string) => void };
+}> = ({ user, lookups, onNotify, onOpenExport, sections}) => {
   const [rows, setRows] = useState<any[]>([]);
   const [vendors, setVendors] = useState<any[]>([]);
   const [contracts, setContracts] = useState<any[]>([]);
@@ -174,6 +175,7 @@ export const ItFinancialModule: React.FC<{
 
   return (
     <ModuleFrame
+      sections={sections}
       title="IT Financial Management"
       description="Orçamento de TI, CAPEX, OPEX, custos por serviço/departamento, desvios orçamentais, contratos e documentos de suporte."
       alerts={

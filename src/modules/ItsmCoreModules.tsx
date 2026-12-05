@@ -16,6 +16,8 @@ import { DataTable } from '../components/DataTable';
 import { RecordDocuments } from '../components/RecordDocuments';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 import { useTicketRefs } from '../lib/ticketRefs';
+import { can } from '../lib/permissions';
+import { ChangeTestingPanel, RecurrencePanel, RequestFulfilmentPanel, SlaAtRiskPanel } from '../components/OperationsPanels';
 import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, ReportsPanel, TrendChartBlock, countBy, perMonth } from '../components/Charts';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
@@ -508,6 +510,10 @@ export const ProblemManagementModule: React.FC<{
           </button>
         </div>
       ) : tab === 'overview' ? (
+        <>
+        <div className="mb-4">
+          <RecurrencePanel user={user} problems={rows} onNotify={onNotify} onCreated={load} />
+        </div>
         <OverviewGrid>
           <ChartCard title="Problemas por estado" empty={!rows.length}>
             <DonutChartBlock data={countBy(rows, 'status')} />
@@ -532,6 +538,7 @@ export const ProblemManagementModule: React.FC<{
             />
           </ChartCard>
         </OverviewGrid>
+        </>
       ) : tab !== 'create' ? (
         <DataTable
           rows={tab === 'history' ? rows.filter((r) => r.status === 'Resolvido') : rows}
@@ -988,6 +995,7 @@ export const ChangeManagementModule: React.FC<{
             </div>
             <div className="p-6 space-y-4 text-xs overflow-y-auto">
               <RecordDocuments entityType="change" record={selected} user={user} onNotify={onNotify} />
+              <ChangeTestingPanel change={selected} user={user} onNotify={onNotify} onChanged={(c) => { setSelected(c); load(); }} />
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                   <p className="text-slate-500">Aprovação Técnica</p>
@@ -1024,13 +1032,6 @@ export const ChangeManagementModule: React.FC<{
                   className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-800 font-semibold"
                 >
                   Rejeitar CAB
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updateChange(selected.id, { status: 'Concluída', postValidation: 'Validada com sucesso' }, 'Mudança concluída')}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold"
-                >
-                  Validar & Concluir
                 </button>
               </div>
             </div>
@@ -1478,6 +1479,14 @@ export const ServiceRequestModule: React.FC<{
 
             <div className="p-6 overflow-y-auto space-y-6 text-xs">
               <RecordDocuments entityType="service_request" record={selected} user={user} onNotify={onNotify} />
+              <RequestFulfilmentPanel
+                request={selected}
+                user={user}
+                teams={lookups.teams}
+                technicians={lookups.users.filter((u) => u.status === 'Activo')}
+                onNotify={onNotify}
+                onChanged={load}
+              />
               {/* Summary Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
@@ -1737,6 +1746,12 @@ export const SlaManagementModule: React.FC<{
       }
     >
       {tab === 'overview' ? (
+        <>
+        {can(user, 'service-desk', 'edit') && (
+          <div className="mb-4">
+            <SlaAtRiskPanel user={user} onNotify={onNotify} />
+          </div>
+        )}
         <OverviewGrid>
           <ChartCard title="Eventos SLA por tipo" empty={!data.events.length}>
             <DonutChartBlock data={countBy(data.events, 'eventType')} />
@@ -1766,6 +1781,7 @@ export const SlaManagementModule: React.FC<{
             <BarChartBlock data={countBy(data.policies, 'priority')} semantic bars={[{ key: 'value', label: 'Políticas' }]} />
           </ChartCard>
         </OverviewGrid>
+        </>
       ) : tab === 'reports' ? (
         <ReportsPanel
           title="Relatório de políticas e cumprimento de SLA"
