@@ -39,6 +39,7 @@ const ContractsVendorsModule = lazy(() => import('./modules/ContractsVendorsModu
 const ItOperationsModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.ItOperationsModule })));
 const UserAccessModule = lazy(() => import('./modules/UserAccessModule').then((m) => ({ default: m.UserAccessModule })));
 const ItFinancialModule = lazy(() => import('./modules/ItFinancialModule').then((m) => ({ default: m.ItFinancialModule })));
+const SupportPortalModule = lazy(() => import('./modules/SupportPortalModule').then((m) => ({ default: m.SupportPortalModule })));
 const TrainingModule = lazy(() => import('./modules/TrainingModule').then((m) => ({ default: m.TrainingModule })));
 const ProjectsTasksModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ProjectsTasksModule })));
 const ReportsAndExecutiveModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ReportsAndExecutiveModule })));
@@ -407,6 +408,8 @@ export default function App() {
             onOpenExport={setExportPayload}
           />
         );
+      case 'support-portal':
+        return <SupportPortalModule user={authUser} highlightRef={highlightRef} onNotify={notify} />;
       case 'training':
         return (
           <TrainingModule

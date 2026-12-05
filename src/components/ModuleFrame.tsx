@@ -40,6 +40,8 @@ export const ModuleFrame: React.FC<{
   onExportClick?: () => void;
   /** Section switcher for modules made of several areas (e.g. Riscos | Normativos). */
   sections?: { value: string; options: Array<{ value: string; label: string }>; onChange: (v: string) => void };
+  /** Optional custom labels for the sub-tabs. */
+  tabLabelOverrides?: Partial<Record<ModuleSubTab, string>>;
   children: React.ReactNode;
 }> = ({
   eyebrow,
@@ -55,6 +57,7 @@ export const ModuleFrame: React.FC<{
   onCreateClick,
   onExportClick,
   sections,
+  tabLabelOverrides,
   children,
 }) => {
   const tabLabels: Record<ModuleSubTab, string> = {
@@ -65,6 +68,7 @@ export const ModuleFrame: React.FC<{
     history: 'Histórico',
     reports: 'Relatórios',
     settings: 'Configurações',
+    ...tabLabelOverrides,
   };
 
   return (

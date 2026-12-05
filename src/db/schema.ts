@@ -267,11 +267,48 @@ export const tickets = pgTable(
     relatedTicketId: integer('related_ticket_id'),
     duplicateOfId: integer('duplicate_of_id'),
     isArchived: boolean('is_archived').notNull().default(false),
+    // Lifecycle (EasyVista-style): opening -> classification -> assignment -> investigation -> resolution -> closure
+    channel: text('channel').notNull().default('Service Desk'), // Portal | Email | Service Desk | Telefone | Integração
+    classifiedAt: timestamp('classified_at'),
+    classifiedById: integer('classified_by_id').references(() => users.id),
+    assignedAt: timestamp('assigned_at'),
+    routingRuleId: integer('routing_rule_id'),
+    investigationStartedAt: timestamp('investigation_started_at'),
+    investigationJson: jsonb('investigation_json')
+      .$type<Array<{ key: string; label: string; status: string; notes: string; checkedBy?: string; checkedAt?: string }>>()
+      .notNull()
+      .default([]),
+    resolutionCode: text('resolution_code').notNull().default(''),
+    resolvedById: integer('resolved_by_id').references(() => users.id),
+    requesterConfirmedAt: timestamp('requester_confirmed_at'),
+    reopenCount: integer('reopen_count').notNull().default(0),
+    kbArticleId: integer('kb_article_id'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
-  (t) => [index('tickets_status_idx').on(t.status), index('tickets_priority_idx').on(t.priority)]
+  (t) => [
+    index('tickets_status_idx').on(t.status),
+    index('tickets_priority_idx').on(t.priority),
+    index('tickets_assignee_idx').on(t.assigneeId),
+    index('tickets_team_idx').on(t.teamId),
+    index('tickets_created_idx').on(t.createdAt),
+  ]
 );
+
+// Automatic routing of tickets to the responsible team (first matching rule by order).
+export const routingRules = pgTable('routing_rules', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  sortOrder: integer('sort_order').notNull().default(100),
+  matchCategory: text('match_category').notNull().default(''), // '' = any
+  matchPriority: text('match_priority').notNull().default(''), // '' = any
+  matchType: text('match_type').notNull().default(''), // '' = any | Incidente | Pedido
+  matchServiceId: integer('match_service_id').references(() => serviceCatalog.id),
+  teamId: integer('team_id').references(() => teams.id).notNull(),
+  autoAssign: boolean('auto_assign').notNull().default(true),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
 
 // 13. Ticket Comments & Attachments
 export const ticketComments = pgTable('ticket_comments', {

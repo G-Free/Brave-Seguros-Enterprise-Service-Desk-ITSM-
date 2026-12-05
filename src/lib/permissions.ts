@@ -23,6 +23,8 @@ const MERGED_AREAS: Record<string, string[]> = { 'asset-management': ['cmdb'] };
 
 /** Whether the user may open a navigation module (any of its permission areas grants view). */
 export function canViewModule(user: AuthUser, moduleId: string): boolean {
+  // The support portal is for anyone who may open tickets.
+  if (moduleId === 'support-portal') return can(user, 'service-desk', 'create');
   return [moduleId, ...(MERGED_AREAS[moduleId] || [])].some((m) => can(user, m, 'view'));
 }
 

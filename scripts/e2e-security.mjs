@@ -443,5 +443,53 @@ check('colaborador não vê tickets de outros nas referências', colabRefs.statu
 const ciCreate = await api('/api/cmdb/items', { method: 'POST', token: adm4, body: { name: 'CI e2e', assetId: 1 } });
 check('CI associado a activo', ciCreate.status === 201 && ciCreate.json?.assetId === 1);
 
+// ── Ciclo de vida do incidente (portal → classificação → atribuição → investigação → resolução → indicadores)
+const pOpt = await api('/api/portal/options', { token: colabTok });
+check('portal: opções de impacto e urgência', pOpt.status === 200 && pOpt.json?.impacts?.length === 3 && pOpt.json?.urgencies?.length === 3);
+const pt = await api('/api/portal/tickets', { method: 'POST', token: colabTok, body: { type: 'Incidente', title: 'Base de dados de apólices não responde', description: 'Erro de ligação à base de dados ao emitir apólices', impact: 'Vários departamentos ou clientes', urgency: 'Não consigo trabalhar' } });
+check('portal: colaborador abre ticket (canal Portal, por classificar)', pt.status === 201 && pt.json?.channel === 'Portal' && !pt.json?.classifiedAt, JSON.stringify(pt.json));
+const myList = await api('/api/portal/tickets', { token: colabTok });
+check('portal: lista mostra o pedido com o ciclo de vida', myList.json?.some((t) => t.id === pt.json.id && t.lifecycle?.length === 6));
+const otherPortal = await api(`/api/portal/tickets/${tkE.json.id}`, { token: colabTok });
+check('portal: colaborador não abre tickets de outros', otherPortal.status === 403 || otherPortal.status === 404);
+check('portal: colaborador não classifica', (await api(`/api/tickets/${pt.json.id}/classify`, { method: 'POST', token: colabTok, body: { category: 'Bases de dados', impact: 'Alto', urgency: 'Alta' } })).status === 403);
+const cls = await api(`/api/tickets/${pt.json.id}/classify`, { method: 'POST', token: adm4, body: { category: 'Bases de dados', impact: 'Alto', urgency: 'Alta', critical: true } });
+const clt = cls.json?.ticket;
+check('classificação: crítico define prioridade e SLA', cls.status === 200 && clt?.priority === 'Crítica' && Boolean(clt?.classifiedAt) && Boolean(clt?.resolutionDueAt), JSON.stringify(cls.json));
+check('atribuição automática: equipa da regra e técnico', Boolean(clt?.teamId) && Boolean(clt?.routingRuleId) && Boolean(clt?.assigneeId) && Boolean(clt?.assignedAt), JSON.stringify(cls.json));
+check('investigação: checklist por omissão (logs, integrações, BD, disponibilidade)', clt?.investigationJson?.length === 4);
+const blocked = await api(`/api/tickets/${pt.json.id}/resolve`, { method: 'POST', token: adm4, body: { resolutionCode: 'Corrigido', resolutionSummary: 'Reiniciado o serviço de base de dados.' } });
+check('resolução: incidente crítico com verificações pendentes é bloqueado', blocked.status === 409 || blocked.status === 400);
+const inv = await api(`/api/tickets/${pt.json.id}/investigation`, { method: 'PATCH', token: adm4, body: { checks: [
+  { key: 'logs', status: 'Anomalia detectada', notes: 'Timeouts no pool de ligações' },
+  { key: 'integrations', status: 'Sem anomalia' }, { key: 'database', status: 'Anomalia detectada' }, { key: 'availability', status: 'Sem anomalia' },
+] } });
+check('investigação: registo das verificações e início da investigação', inv.status === 200 && Boolean(inv.json?.investigationStartedAt) && inv.json?.status === 'Em progresso', JSON.stringify(inv.json));
+check('investigação: estado inválido rejeitado', (await api(`/api/tickets/${pt.json.id}/investigation`, { method: 'PATCH', token: adm4, body: { checks: [{ key: 'logs', status: 'Talvez' }] } })).status === 400);
+check('resolução: resumo curto rejeitado', (await api(`/api/tickets/${pt.json.id}/resolve`, { method: 'POST', token: adm4, body: { resolutionCode: 'Corrigido', resolutionSummary: 'ok' } })).status === 400);
+const meta = await api('/api/ticket-flow/meta', { token: adm4 });
+const code = meta.json?.resolutionCodes?.[0];
+const res1 = await api(`/api/tickets/${pt.json.id}/resolve`, { method: 'POST', token: adm4, body: { resolutionCode: code, resolutionSummary: 'Aumentado o pool de ligações e reiniciado o serviço.', rootCause: 'Pool saturado', createKb: true } });
+check('resolução: resolvido, documentado e artigo na base de conhecimento', res1.status === 200 && res1.json?.status === 'Resolvido' && Boolean(res1.json?.kbArticleId), JSON.stringify(res1.json));
+const reo = await api(`/api/portal/tickets/${pt.json.id}/reopen`, { method: 'POST', token: colabTok, body: { reason: 'Voltou a falhar esta manhã' } });
+check('portal: requerente reabre com motivo', reo.status === 200 && reo.json?.status === 'Reaberto', JSON.stringify(reo.json));
+await api(`/api/tickets/${pt.json.id}/resolve`, { method: 'POST', token: adm4, body: { resolutionCode: code, resolutionSummary: 'Corrigida a configuração do pool em definitivo.' } });
+const conf = await api(`/api/portal/tickets/${pt.json.id}/confirm`, { method: 'POST', token: colabTok, body: { satisfactionScore: 5 } });
+check('portal: requerente confirma e o ticket fecha', conf.status === 200 && conf.json?.status === 'Encerrado' && conf.json?.satisfactionScore === 5, JSON.stringify(conf.json));
+const pDet = await api(`/api/portal/tickets/${pt.json.id}`, { token: colabTok });
+check('portal: ciclo de vida completo', pDet.json?.ticket?.lifecycle?.every((s) => Boolean(s.at)), JSON.stringify(pDet.json?.ticket?.lifecycle));
+const kpis = await api('/api/service-desk/kpis?days=30', { token: adm4 });
+check('indicadores: SLA, MTTR, pendentes e produtividade', kpis.status === 200 && 'slaCompliancePct' in (kpis.json || {}) && 'mttrHours' in (kpis.json || {}) && Array.isArray(kpis.json?.productivity) && typeof kpis.json?.totals?.open === 'number', JSON.stringify(kpis.json)?.slice(0, 300));
+check('indicadores: colaborador sem acesso', (await api('/api/service-desk/kpis', { token: colabTok })).status === 403);
+const rules = await api('/api/routing-rules', { token: adm4 });
+check('regras de encaminhamento por omissão', rules.json?.length >= 9);
+const nr = await api('/api/routing-rules', { method: 'POST', token: adm4, body: { name: 'Regra e2e', teamId: rules.json[0].teamId, matchCategory: 'E2E', sortOrder: 5 } });
+check('admin cria regra de encaminhamento', nr.status === 201);
+check('admin altera regra', (await api(`/api/routing-rules/${nr.json.id}`, { method: 'PATCH', token: adm4, body: { active: false } })).json?.active === false);
+check('colaborador não cria regras', (await api('/api/routing-rules', { method: 'POST', token: colabTok, body: { name: 'Regra intrusa', teamId: 1 } })).status === 403);
+const dosLc = await api(`/api/tickets/${pt.json.id}/dossier`, { token: adm4 });
+check('dossiê: reaberturas contadas e confirmação do requerente', dosLc.json?.ticket?.reopenCount === 1 && Boolean(dosLc.json?.ticket?.requesterConfirmedAt) && dosLc.json?.lifecycle?.length === 6);
+check('admin apaga regra', (await api(`/api/routing-rules/${nr.json.id}`, { method: 'DELETE', token: adm4 })).status === 200);
+
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

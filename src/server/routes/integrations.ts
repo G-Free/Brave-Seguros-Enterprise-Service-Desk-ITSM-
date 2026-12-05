@@ -50,6 +50,7 @@ import {
 } from './shared.ts';
 import type { AuthRequest } from './shared.ts';
 import { createLinkedTicket } from '../ticketLinks.ts';
+import { autoCloseResolvedTickets } from '../incidentFlow.ts';
 
 export const router = Router();
 
@@ -712,7 +713,12 @@ router.post('/integrations/email/poll', async (req: AuthRequest, res) => {
   }
   if (!authorized) return res.status(401).json({ error: 'Não autorizado.' });
   const result = await pollMailbox();
-  res.status(result.ok ? 200 : 502).json(result);
+  // The same scheduled call closes resolved tickets the requester never confirmed.
+  const autoClosed = await autoCloseResolvedTickets().catch((e) => {
+    console.error('auto-close error:', e);
+    return 0;
+  });
+  res.status(result.ok ? 200 : 502).json({ ...result, autoClosed });
 });
 
 router.get('/integrations/email/log', requireAuth, requirePermission('integrations-comm', 'view'), async (_req, res) => {

@@ -7,6 +7,7 @@
  * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
  */
 export type ModuleId =
+  | 'support-portal'
   | 'hub'
   | 'executive-dashboard'
   | 'service-desk'
@@ -96,6 +97,14 @@ export interface ToastMessage {
 }
 
 export const MODULES_CATALOG: ModuleDefinition[] = [
+  {
+    id: 'support-portal',
+    title: 'Portal de Suporte',
+    shortTitle: 'Portal de Suporte',
+    description: 'Peça ajuda à equipa de TI, acompanhe os seus pedidos etapa a etapa e confirme a resolução.',
+    category: 'Operação ITSM',
+    iconName: 'LifeBuoy',
+  },
   {
     id: 'service-desk',
     title: 'Service Desk / Central de Atendimento',

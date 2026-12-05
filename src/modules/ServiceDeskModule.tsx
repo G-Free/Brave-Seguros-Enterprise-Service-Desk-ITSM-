@@ -29,6 +29,8 @@ import { DataColumn, DataTable } from '../components/DataTable';
 import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, TrendChartBlock, countBy, perMonth } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 import { RecordDocuments } from '../components/RecordDocuments';
+import { IncidentFlowPanel, LifecycleStepper } from '../components/IncidentFlowPanel';
+import { RoutingRulesEditor, ServiceDeskIndicators } from '../components/ServiceDeskIndicators';
 import { can } from '../lib/permissions';
 
 export interface TicketRow {
@@ -66,6 +68,7 @@ export interface TicketRow {
 }
 
 interface TicketDossierData {
+  lifecycle?: Array<{ key: string; label: string; at: string | null }>;
   linked?: {
     incident: { id: number; code: string; status: string; severity: string; isMajor: boolean } | null;
     serviceRequest: { id: number; code: string; approvalStatus: string; fulfillmentStatus: string } | null;
@@ -500,23 +503,7 @@ export const ServiceDeskModule: React.FC<{
                 );
               })}
             </div>
-          <OverviewGrid>
-            <ChartCard title="Tickets abertos por mês" subtitle="Últimos 6 meses" className="lg:col-span-2">
-              <TrendChartBlock data={perMonth(rows, (r) => r.createdAt)} label="Tickets" />
-            </ChartCard>
-            <ChartCard title="Por estado" empty={!rows.length}>
-              <DonutChartBlock data={countBy(rows, 'status')} />
-            </ChartCard>
-            <ChartCard title="Por prioridade" empty={!rows.length}>
-              <BarChartBlock data={countBy(rows, 'priority')} semantic bars={[{ key: 'value', label: 'Tickets' }]} />
-            </ChartCard>
-            <ChartCard title="Incidente vs pedido" empty={!rows.length}>
-              <DonutChartBlock data={countBy(rows, 'type')} semantic={false} />
-            </ChartCard>
-            <ChartCard title="Categorias mais frequentes">
-              <RankList data={countBy(rows, 'category', 6)} />
-            </ChartCard>
-          </OverviewGrid>
+          {can(user, 'service-desk', 'edit') && <ServiceDeskIndicators onNotify={onNotify} />}
         </div>
       )}
 
@@ -800,6 +787,11 @@ export const ServiceDeskModule: React.FC<{
         />
       )}
 
+      {tab === 'settings' && can(user, 'service-desk', 'edit') && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 mb-4">
+          <RoutingRulesEditor user={user} lookups={lookups} categories={CATEGORIES} onNotify={onNotify} />
+        </div>
+      )}
       {(tab === 'reports' || tab === 'settings') && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
           <h3 className="text-sm font-bold text-slate-900">
@@ -939,109 +931,21 @@ export const ServiceDeskModule: React.FC<{
                       </p>
                     </div>
 
-                    {/* Resolution / Reopen Panel */}
-                    {canEdit && (
-                      <div className="p-4 rounded-xl border border-slate-200 space-y-3">
-                        <p className="text-xs font-bold text-slate-900">
-                          Registo de Causa & Solução / Acções de Ciclo de Vida
-                        </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <input
-                            type="text"
-                            value={resolutionCause}
-                            onChange={(e) => setResolutionCause(e.target.value)}
-                            placeholder="Causa identificada..."
-                            className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
-                          />
-                          <input
-                            type="text"
-                            value={resolutionSolution}
-                            onChange={(e) => setResolutionSolution(e.target.value)}
-                            placeholder="Solução aplicada..."
-                            className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
-                          />
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUpdateTicket(
-                                {
-                                  status: 'Resolvido',
-                                  rootCause: resolutionCause,
-                                  resolutionSummary: resolutionSolution,
-                                },
-                                'Ticket marcado como Resolvido'
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Resolver Ticket</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUpdateTicket(
-                                {
-                                  status: 'Encerrado',
-                                  rootCause: resolutionCause,
-                                  resolutionSummary: resolutionSolution,
-                                  satisfactionScore: csatScore,
-                                },
-                                'Ticket encerrado com sucesso'
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-                          >
-                            <Lock className="w-3.5 h-3.5" />
-                            <span>Encerrar (CSAT {csatScore}/5)</span>
-                          </button>
-
-                          <select
-                            value={csatScore}
-                            onChange={(e) => setCsatScore(Number(e.target.value))}
-                            className="px-2 py-1.5 rounded-lg border border-slate-200 text-xs"
-                          >
-                            {[5, 4, 3, 2, 1].map((n) => (
-                              <option key={n} value={n}>
-                                Satisfação: {n} ★
-                              </option>
-                            ))}
-                          </select>
-
-                          {['Resolvido', 'Encerrado'].includes(selectedDossier.ticket.status) && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleUpdateTicket({ status: 'Reaberto' }, 'Ticket reaberto')
-                              }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-xs font-semibold"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Reabrir</span>
-                            </button>
-                          )}
-
-                          {canDelete && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleArchiveTicket(
-                                  selectedDossier.ticket.id,
-                                  selectedDossier.ticket.ticketNumber
-                                )
-                              }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold ml-auto"
-                            >
-                              <Archive className="w-3.5 h-3.5" />
-                              <span>Arquivar</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
+                    {/* Incident lifecycle: classification, assignment, investigation, resolution */}
+                    <IncidentFlowPanel
+                      ticket={selectedDossier.ticket}
+                      lifecycle={selectedDossier.lifecycle || []}
+                      lookups={lookups}
+                      categories={CATEGORIES}
+                      user={user}
+                      canEdit={canEdit}
+                      onNotify={onNotify}
+                      onChanged={async () => {
+                        await openDossier(selectedDossier.ticket.id);
+                        loadTickets();
+                      }}
+                      onArchive={canDelete ? () => handleArchiveTicket(selectedDossier.ticket.id, selectedDossier.ticket.ticketNumber) : undefined}
+                    />
 
                     {/* Comments & Attachments */}
                     <div className="space-y-3">
@@ -1154,7 +1058,7 @@ export const ServiceDeskModule: React.FC<{
                     />
                     <RecordDocuments entityType="ticket" record={selectedDossier.ticket} user={user} onNotify={onNotify} />
                     <div className="p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
-                      <p className="font-bold text-slate-900">Gestão & Encaminhamento</p>
+                      <p className="font-bold text-slate-900">Estado do ticket</p>
 
                       <div>
                         <label className="block text-[11px] text-slate-500 mb-1">Alterar Estado</label>
@@ -1174,53 +1078,7 @@ export const ServiceDeskModule: React.FC<{
                         </select>
                       </div>
 
-                      <div>
-                        <label className="block text-[11px] text-slate-500 mb-1">
-                          <UserPlus className="w-3 h-3 inline mr-1" />
-                          Técnico Responsável
-                        </label>
-                        <select
-                          disabled={!canEdit}
-                          value={selectedDossier.ticket.assigneeId || ''}
-                          onChange={(e) => {
-                            const u = lookups.users.find((x) => String(x.id) === e.target.value);
-                            handleUpdateTicket(
-                              {
-                                assigneeId: u ? u.id : null,
-                                assigneeName: u ? u.fullName : '',
-                                status: u && selectedDossier.ticket.status === 'Novo' ? 'Atribuído' : selectedDossier.ticket.status,
-                              },
-                              u ? `Atribuído a ${u.fullName}` : 'Atribuição removida'
-                            );
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50"
-                        >
-                          <option value="">Por atribuir</option>
-                          {lookups.users.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.fullName}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
 
-                      <div>
-                        <label className="block text-[11px] text-slate-500 mb-1">Grupo de Suporte</label>
-                        <select
-                          disabled={!canEdit}
-                          value={selectedDossier.ticket.supportGroup}
-                          onChange={(e) =>
-                            handleUpdateTicket({ supportGroup: e.target.value }, `Encaminhado para ${e.target.value}`)
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50"
-                        >
-                          {lookups.teams.map((tm) => (
-                            <option key={tm.id} value={tm.name}>
-                              {tm.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
 
                       <div className="pt-2 border-t border-slate-100 space-y-1 text-[11px]">
                         <p>

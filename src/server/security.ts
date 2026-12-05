@@ -322,12 +322,12 @@ export function calculatePriorityMatrix(impact: string, urgency: string): string
   return 'Média';
 }
 
-export async function computeSlaDeadlines(priority: string) {
+export async function computeSlaDeadlines(priority: string, from: Date | number = Date.now()) {
   const policies = await db.select().from(slaPolicies).where(eq(slaPolicies.active, true));
   const match =
     policies.find((p) => p.priority === priority) ||
     policies[0] || { id: null, firstResponseMinutes: 60, resolutionMinutes: 480 };
-  const now = Date.now();
+  const now = typeof from === 'number' ? from : from.getTime();
   return {
     slaPolicyId: 'id' in match ? match.id : null,
     responseDueAt: new Date(now + match.firstResponseMinutes * 60000),
