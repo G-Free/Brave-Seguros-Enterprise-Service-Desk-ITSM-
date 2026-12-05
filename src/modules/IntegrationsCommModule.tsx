@@ -13,6 +13,7 @@ import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser, LookupsData } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
+import { ChartCard, DonutChartBlock, OverviewGrid, RankList, ReportsPanel, TrendChartBlock, countBy, perMonth } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
@@ -213,7 +214,7 @@ export const IntegrationsCommModule: React.FC<{
           details: { Canal: 'Webhook Externo', CentroCusto: 'CC-EXT-01', InclusaoDetalhes: 'Completa' },
         }),
       });
-      onNotify('success', `Pedido externo recebido: ${res.requestCode}`, 'Disponível no Módulo 05 (Pedidos de Serviço).');
+      onNotify('success', `Pedido externo recebido: ${res.requestCode}`, 'Disponível em Pedidos de Serviço.');
       load();
       onRefreshMetrics();
     } catch (e: any) {
@@ -253,7 +254,6 @@ export const IntegrationsCommModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="19"
       title="Comunicação Service Desk & Email"
       description="Configuração bidireccional para enviar/receber pedidos com outros Service Desks externos e enviar ou receber pedidos por Email."
       kpis={[
@@ -267,7 +267,10 @@ export const IntegrationsCommModule: React.FC<{
       onTabChange={(t) => {
         setTab(t);
         if (t === 'records') setSection('logs');
+        if (t === 'settings' && section === 'logs') setSection('servicedesk');
       }}
+      availableTabs={['overview', 'settings', 'records', 'reports']}
+      canCreate={false}
       onExportClick={() =>
         onOpenExport({
           title: 'Registo de Comunicações Service Desk & Email',
@@ -278,6 +281,62 @@ export const IntegrationsCommModule: React.FC<{
         })
       }
     >
+      {tab === 'overview' && (
+        <OverviewGrid>
+          <ChartCard title="Emails processados por mês" className="lg:col-span-2">
+            <TrendChartBlock data={perMonth(emailLog, (m) => m.createdAt)} label="Emails" color="#0ea5e9" />
+          </ChartCard>
+          <ChartCard title="Resultado dos emails recebidos" empty={!emailLog.length}>
+            <DonutChartBlock data={countBy(emailLog, (m) => ({ created: 'Ticket criado', commented: 'Resposta anexada', duplicate: 'Duplicado', rejected: 'Rejeitado', auto_reply: 'Resposta automática' } as Record<string, string>)[m.action] || m.action)} />
+          </ChartCard>
+          <ChartCard title="Transacções de integração por mês" className="lg:col-span-2">
+            <TrendChartBlock data={perMonth(logs, (l: any) => l.createdAt)} label="Transacções" color="#6366f1" />
+          </ChartCard>
+          <ChartCard title="Estado das transacções" empty={!logs.length}>
+            <DonutChartBlock data={countBy(logs, 'result')} />
+          </ChartCard>
+          <ChartCard title="Operações mais frequentes">
+            <RankList data={countBy(logs, 'operation', 6)} />
+          </ChartCard>
+          <ChartCard title="Remetentes de email mais frequentes">
+            <RankList data={countBy(emailLog.filter((m) => m.direction === 'Entrada' || m.direction === 'inbound'), 'fromEmail', 6)} />
+          </ChartCard>
+          <ChartCard title="Respostas automáticas" empty={!emailLog.length}>
+            <DonutChartBlock
+              semantic={false}
+              data={[
+                { name: 'Com resposta automática', value: emailLog.filter((m) => m.autoReplied).length },
+                { name: 'Sem resposta automática', value: emailLog.filter((m) => !m.autoReplied).length },
+              ].filter((d) => d.value)}
+            />
+          </ChartCard>
+        </OverviewGrid>
+      )}
+
+      {tab === 'reports' && (
+        <ReportsPanel
+          title="Registo de comunicações Service Desk & Email"
+          description="Transacções com Service Desks externos e emails recebidos/enviados, com resultado de cada operação."
+          highlights={[
+            { label: 'Transacções', value: logs.length },
+            { label: 'Emails processados', value: emailLog.length },
+            { label: 'Respostas automáticas', value: emailLog.filter((m) => m.autoReplied).length },
+            { label: 'Canais registados', value: integrationsList.length },
+          ]}
+          onPreview={() =>
+            onOpenExport({
+              title: 'Registo de Comunicações Service Desk & Email',
+              reference: `REL-COMM-${new Date().toISOString().slice(0, 10)}`,
+              issuedBy: user.fullName,
+              columns: ['Data/Hora', 'Operação', 'Origem / Destino', 'Entidade', 'Resultado'],
+              rows: logs.map((l) => [formatDateTimePt(l.createdAt), l.operation, l.actorEmail, l.entityId, l.result]),
+            })
+          }
+        />
+      )}
+
+      {(tab === 'settings' || tab === 'records') && (
+      <>
       {/* Section Switcher */}
       <div className="flex flex-wrap gap-1.5 bg-white p-2 rounded-xl border border-slate-200 w-fit no-print">
         {[
@@ -398,7 +457,7 @@ export const IntegrationsCommModule: React.FC<{
                 <span>Recepção de Pedidos (Entrada — Webhook Inbound)</span>
               </p>
               <p className="text-[11px] text-slate-600">
-                Endpoint para outras aplicações enviarem pedidos completos para a Brave Seguros:
+                Endpoint para outras aplicações enviarem pedidos completos para a BRAVE:
               </p>
               <div className="p-2 rounded-lg bg-slate-900 text-amber-300 font-mono text-[11px] break-all">
                 POST {window.location.origin}{extCfg.inboundWebhookPath}
@@ -443,7 +502,7 @@ export const IntegrationsCommModule: React.FC<{
           <form onSubmit={testInboundReceive} className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 h-fit">
             <h3 className="text-sm font-bold text-slate-900">Receber / Testar Pedido de Service Desk Externo</h3>
             <p className="text-xs text-slate-600">
-              Valide a recepção completa de pedidos externos (cria um pedido real no Módulo 05 com todos os campos).
+              Valide a recepção completa de pedidos externos (cria um pedido real em Pedidos de Serviço com todos os campos).
             </p>
             <div className="grid grid-cols-2 gap-3">
               <input
@@ -814,6 +873,8 @@ export const IntegrationsCommModule: React.FC<{
             l.entityId.toLowerCase().includes(q)
           }
         />
+      )}
+      </>
       )}
     </ModuleFrame>
   );

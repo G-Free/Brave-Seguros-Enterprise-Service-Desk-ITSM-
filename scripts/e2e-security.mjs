@@ -336,5 +336,52 @@ check('poll IMAP sem autorização → 401', (await api('/api/integrations/email
 const pl = await api('/api/integrations/email/poll', { method: 'POST', token: adm4 });
 check('poll IMAP desactivado responde sem erro', pl.status === 200 && /desactivada/.test(pl.json?.detail || ''));
 
+
+console.log('[Notificações, fornecedores, financeiro e formação]');
+const allN = await api('/api/notifications', { token: adm4 });
+check('master vê notificações de todos os utilizadores', allN.status === 200 && allN.json.some((n) => n.isOwn === false) && allN.json.every((n) => 'recipientName' in n), `n=${allN.json?.length}`);
+const colabN = await api('/api/notifications', { token: colabTok });
+check('utilizador comum só vê as suas notificações', colabN.status === 200 && colabN.json.every((n) => n.isOwn === true && n.recipientName === undefined));
+if (allN.json?.find((n) => n.isOwn === false)) {
+  const other = allN.json.find((n) => n.isOwn === false);
+  check('master não marca como lida a notificação de outro', (await api(`/api/notifications/${other.id}/read`, { method: 'PATCH', token: adm4 })).status === 404);
+}
+check('email recebido notifica a equipa (sem difusão anónima)', allN.json.filter((n) => n.eventType === 'Ticket Aberto por Email').every((n) => n.userId !== null));
+
+const pv = await api('/api/vendors', { method: 'POST', token: adm4, body: { name: `Proposta ${stamp}`, status: 'Proposta recebida', proposalSubject: 'Licenças', proposalDate: '2026-12-01', proposalValue: '1500000', proposalCurrency: 'AOA' } });
+check('regista fornecedor só com proposta', pv.status === 201 && pv.json?.status === 'Proposta recebida' && Number(pv.json?.proposalValue) === 1500000, JSON.stringify(pv.json));
+check('estado de fornecedor inválido → 400', (await api(`/api/vendors/${pv.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Qualquer' } })).status === 400);
+const pv2 = await api(`/api/vendors/${pv.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Activo', performanceScore: 80 } });
+check('fornecedor passa de proposta a activo', pv2.status === 200 && pv2.json?.status === 'Activo');
+check('proposta anexada ao fornecedor', (await upload(`/api/attachments?entityType=vendor&entityId=${pv.json.id}&category=Proposta`, adm4, 'proposta.pdf', pdf)).status === 201);
+const ct = await api('/api/contracts', { method: 'POST', token: adm4, body: { vendorId: pv.json.id, title: 'Contrato e2e', contractValue: '1000', endDate: '2027-06-30' } });
+check('contrato assinado anexado', (await upload(`/api/attachments?entityType=contract&entityId=${ct.json.id}&category=${encodeURIComponent('Contrato assinado')}`, adm4, 'contrato.pdf', pdf)).status === 201);
+const rn = await api(`/api/contracts/${ct.json.id}`, { method: 'PATCH', token: adm4, body: { renewYears: 1, status: 'Vigente' } });
+check('renovação +1 ano calcula a nova data', rn.json?.endDate === '2028-06-30', rn.json?.endDate);
+const fr = await api('/api/financial', { method: 'POST', token: adm4, body: { description: 'Licenças e2e', budgetAmount: '1000', actualAmount: '900', vendorId: pv.json.id, contractId: ct.json.id, status: 'Aprovado' } });
+check('lançamento financeiro com contrato', fr.status === 201 && fr.json?.contractId === ct.json.id);
+const fd = await api(`/api/financial/${fr.json.id}`, { token: adm4 });
+check('detalhe financeiro mostra contrato e documentos do contrato', fd.status === 200 && fd.json?.contract?.id === ct.json.id && fd.json.documents.contract.some((d) => d.category === 'Contrato assinado'));
+const fp = await api(`/api/financial/${fr.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Pago', invoiceRef: 'FT 2026/1' } });
+check('actualiza estado do lançamento', fp.json?.status === 'Pago' && fp.json?.invoiceRef === 'FT 2026/1');
+const cnt = await api('/api/attachments/counts?entityType=contract', { token: adm4 });
+check('contagem de documentos por contrato', cnt.json?.[ct.json.id]?.contracts === 1);
+check('colaborador sem acesso ao financeiro', (await api(`/api/financial/${fr.json.id}`, { token: colabTok })).status === 403);
+check('colaborador sem acesso às contagens de contratos', (await api('/api/attachments/counts?entityType=contract', { token: colabTok })).status === 403);
+check('contagens só para tipos permitidos', (await api('/api/attachments/counts?entityType=ticket', { token: adm4 })).status === 400);
+
+const tr = await api('/api/trainings', { method: 'POST', token: adm4, body: { title: 'Formação e2e', area: 'Cloud', startDate: '2027-01-10', endDate: '2027-01-12', hours: '16', cost: '500', currency: 'USD', capacity: 1 } });
+check('regista formação', tr.status === 201 && /^FORM-\d{4}-\d{3}$/.test(tr.json?.code || ''), JSON.stringify(tr.json));
+check('datas incoerentes rejeitadas', (await api(`/api/trainings/${tr.json.id}`, { method: 'PATCH', token: adm4, body: { endDate: '2027-01-01' } })).status === 400);
+const tp = await api(`/api/trainings/${tr.json.id}/participants`, { method: 'POST', token: adm4, body: { participantName: 'Formando Externo' } });
+check('inscreve participante', tp.status === 201);
+check('lotação respeitada', (await api(`/api/trainings/${tr.json.id}/participants`, { method: 'POST', token: adm4, body: { participantName: 'Outro' } })).status === 409);
+const tpu = await api(`/api/training-participants/${tp.json.id}`, { method: 'PATCH', token: adm4, body: { attendance: 'Concluiu', score: '88', certificateCode: 'CERT-1' } });
+check('regista conclusão e certificado', tpu.json?.attendance === 'Concluiu' && tpu.json?.certificateCode === 'CERT-1');
+check('certificado anexado à formação', (await upload(`/api/attachments?entityType=training&entityId=${tr.json.id}&category=Certificado`, adm4, 'certificado.pdf', pdf)).status === 201);
+const tl = await api('/api/trainings', { token: adm4 });
+check('lista de formações com contagens', tl.json?.find((t) => t.id === tr.json.id)?.completed === 1);
+check('colaborador sem acesso à formação', (await api('/api/trainings', { token: colabTok })).status === 403);
+
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

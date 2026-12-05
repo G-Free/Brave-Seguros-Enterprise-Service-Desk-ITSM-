@@ -18,6 +18,7 @@ import {
   sendMailViaGateway,
   sendPage,
   nextSeq,
+  notifyModuleTeam,
 } from './shared.ts';
 import type { AuthRequest } from './shared.ts';
 
@@ -182,16 +183,18 @@ router.post('/service-requests/:id/forward', validate('POST /service-requests/:i
       .where(eq(serviceRequests.id, id))
       .returning();
 
-    await db.insert(notifications).values({
-      userId: targetUser?.id ?? null,
-      channel: notifyByEmail ? 'In-App + Email' : 'In-App',
-      eventType: 'Encaminhamento de Pedido',
-      title: `Pedido ${existing.requestCode} submetido para ${destLabel}`,
-      message: `${actor.fullName} encaminhou "${existing.requestType}"${note ? `: ${note.trim()}` : '.'}`,
-      linkModule: 'service-requests',
-      linkEntityId: existing.requestCode,
-      isRead: false,
-    });
+    await notifyModuleTeam(
+      'service-requests',
+      {
+        channel: notifyByEmail ? 'In-App + Email' : 'In-App',
+        eventType: 'Encaminhamento de Pedido',
+        title: `Pedido ${existing.requestCode} submetido para ${destLabel}`,
+        message: `${actor.fullName} encaminhou "${existing.requestType}"${note ? `: ${note.trim()}` : '.'}`,
+        linkModule: 'service-requests',
+        linkEntityId: existing.requestCode,
+      },
+      targetUser?.id ?? null
+    );
 
     await recordAuditLog({
       actorId: actor.id,

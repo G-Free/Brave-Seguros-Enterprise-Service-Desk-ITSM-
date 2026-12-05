@@ -23,206 +23,9 @@ import { AuthUser, LookupsData } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
+import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, countBy } from '../components/Charts';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
-
-// ============================================================================
-// MODULE 14 — IT FINANCIAL MANAGEMENT (AOA, USD, EUR)
-// ============================================================================
-export const ItFinancialModule: React.FC<{
-  user: AuthUser;
-  lookups: LookupsData;
-  onNotify: NotifyFn;
-  onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, lookups, onNotify, onOpenExport }) => {
-  const [rows, setRows] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<ModuleSubTab>('records');
-  const [displayCurrency, setDisplayCurrency] = useState<'ORIGINAL' | 'AOA' | 'USD' | 'EUR'>('ORIGINAL');
-  const [form, setForm] = useState({
-    recordType: 'OPEX',
-    category: 'Licenciamento',
-    description: '',
-    departmentId: '',
-    budgetAmount: '5000000',
-    actualAmount: '4800000',
-    currency: 'AOA',
-    roiPercent: '15',
-  });
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      setRows(await apiFetch('/api/financial'));
-    } catch (e: any) {
-      onNotify('error', 'Erro ao carregar registos financeiros', e.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  const toAoa = (val: number, cur: string) =>
-    cur === 'USD' ? val * 920 : cur === 'EUR' ? val * 985 : val;
-
-  const formatConverted = (val: string | number, origCur: string) => {
-    const n = Number(val);
-    if (displayCurrency === 'ORIGINAL') return formatCurrency(n, origCur);
-    const aoa = toAoa(n, origCur);
-    if (displayCurrency === 'AOA') return formatCurrency(aoa, 'AOA');
-    if (displayCurrency === 'USD') return formatCurrency(aoa / 920, 'USD');
-    return formatCurrency(aoa / 985, 'EUR');
-  };
-
-  const totalBudgetAoa = rows.reduce((s, r) => s + toAoa(Number(r.budgetAmount), r.currency), 0);
-  const totalActualAoa = rows.reduce((s, r) => s + toAoa(Number(r.actualAmount), r.currency), 0);
-  const variancePct = totalBudgetAoa ? (((totalActualAoa - totalBudgetAoa) / totalBudgetAoa) * 100).toFixed(1) : '0.0';
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/financial', { method: 'POST', body: JSON.stringify(form) });
-      onNotify('success', 'Registo financeiro guardado');
-      setForm({ ...form, description: '' });
-      setTab('records');
-      load();
-    } catch (e: any) {
-      onNotify('error', 'Erro ao guardar lançamento financeiro', e.message);
-    }
-  };
-
-  const buildFinExport = (): DocumentExportPayload => ({
-    title: 'Relatório Financeiro de TI (CAPEX / OPEX & Desvios)',
-    reference: `REL-FIN-${new Date().toISOString().slice(0, 10)}`,
-    issuedBy: user.fullName,
-    summaryPairs: [
-      { label: 'Orçamento Global (AOA)', value: formatCurrency(totalBudgetAoa, 'AOA') },
-      { label: 'Executado Global (AOA)', value: formatCurrency(totalActualAoa, 'AOA') },
-      { label: 'Desvio Orçamental', value: `${variancePct}%` },
-    ],
-    columns: ['Referência', 'Tipo', 'Categoria', 'Descrição', 'Orçamento', 'Executado', 'ROI %'],
-    rows: rows.map((r) => [
-      r.refCode,
-      r.recordType,
-      r.category,
-      r.description,
-      formatCurrency(r.budgetAmount, r.currency),
-      formatCurrency(r.actualAmount, r.currency),
-      `${r.roiPercent}%`,
-    ]),
-  });
-
-  return (
-    <ModuleFrame
-      moduleNumber="14"
-      title="IT Financial Management"
-      description="Orçamento de TI, CAPEX, OPEX, custos por serviço/departamento, desvios orçamentais e ROI em AOA e moedas configuráveis."
-      kpis={[
-        { label: 'Lançamentos', value: rows.length },
-        { label: 'Orçamento (AOA)', value: `${(totalBudgetAoa / 1e6).toFixed(1)}M` },
-        { label: 'Executado (AOA)', value: `${(totalActualAoa / 1e6).toFixed(1)}M`, tone: 'indigo' },
-        { label: 'Desvio Global', value: `${variancePct}%`, tone: Number(variancePct) > 0 ? 'red' : 'emerald' },
-        { label: 'Registos OPEX', value: rows.filter((r) => r.recordType === 'OPEX').length },
-        { label: 'Registos CAPEX', value: rows.filter((r) => r.recordType === 'CAPEX').length },
-      ]}
-      activeTab={tab}
-      onTabChange={setTab}
-      availableTabs={['overview', 'records', 'create', 'reports']}
-      createLabel="Novo Lançamento"
-      onCreateClick={() => setTab('create')}
-      onExportClick={() => onOpenExport(buildFinExport())}
-    >
-      {tab === 'reports' ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 text-xs">
-          <h3 className="text-sm font-bold text-slate-900">Relatório Financeiro Consolidado de TI</h3>
-          <p className="text-slate-600">Exporte o mapa de execução orçamental CAPEX/OPEX, desvios e ROI em PDF, Excel ou CSV.</p>
-          <button
-            type="button"
-            onClick={() => onOpenExport(buildFinExport())}
-            className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
-          >
-            Abrir Pré-Visualização de Relatório
-          </button>
-        </div>
-      ) : tab === 'create' ? (
-        <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
-          <h3 className="text-sm font-bold text-slate-900">Novo Registo Orçamental / Custo de TI</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <select value={form.recordType} onChange={(e) => setForm({ ...form, recordType: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
-              <option value="OPEX">OPEX (Operacional)</option>
-              <option value="CAPEX">CAPEX (Capital / Activo)</option>
-            </select>
-            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
-              {['Licenciamento', 'Infra-estrutura', 'Telecomunicações & Rede', 'Segurança Informática', 'Manutenção', 'Fornecedores'].map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-            <select value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
-              <option value="">Departamento (Opcional)</option>
-              {lookups.departments.map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
-          </div>
-          <input required placeholder="Descrição do Custo / Iniciativa *" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <input type="number" placeholder="Orçamento" value={form.budgetAmount} onChange={(e) => setForm({ ...form, budgetAmount: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-            <input type="number" placeholder="Executado" value={form.actualAmount} onChange={(e) => setForm({ ...form, actualAmount: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-            <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs">
-              <option value="AOA">AOA</option>
-              <option value="USD">USD</option>
-              <option value="EUR">EUR</option>
-            </select>
-            <input type="number" placeholder="ROI %" value={form.roiPercent} onChange={(e) => setForm({ ...form, roiPercent: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-          </div>
-          <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Guardar Lançamento</button>
-        </form>
-      ) : (
-        <div className="space-y-4">
-          <div className="flex items-center justify-end gap-2">
-            <span className="text-xs text-slate-600">Moeda de apresentação:</span>
-            {(['ORIGINAL', 'AOA', 'USD', 'EUR'] as const).map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setDisplayCurrency(c)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${
-                  displayCurrency === c ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200'
-                }`}
-              >
-                {c === 'ORIGINAL' ? 'Original' : c}
-              </button>
-            ))}
-          </div>
-          <DataTable
-            rows={rows}
-            loading={loading}
-            columns={[
-              { key: 'ref', label: 'Ref.', render: (r) => <span className="font-mono font-bold">{r.refCode}</span> },
-              {
-                key: 'desc',
-                label: 'Descrição & Categoria',
-                render: (r) => (
-                  <div>
-                    <p className="font-semibold text-slate-900">{r.description}</p>
-                    <p className="text-[11px] text-slate-500">{r.recordType} · {r.category} · {r.fiscalPeriod}</p>
-                  </div>
-                ),
-              },
-              { key: 'bud', label: 'Orçamento', align: 'right', render: (r) => formatConverted(r.budgetAmount, r.currency) },
-              { key: 'act', label: 'Executado', align: 'right', render: (r) => formatConverted(r.actualAmount, r.currency) },
-              { key: 'roi', label: 'ROI', align: 'right', render: (r) => `${r.roiPercent}%` },
-            ]}
-            searchFilter={(r, q) => r.refCode.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)}
-          />
-        </div>
-      )}
-    </ModuleFrame>
-  );
-};
 
 // ============================================================================
 // MODULE 15 — IT RISK & COMPLIANCE (5x5 Risk Matrix)
@@ -318,7 +121,6 @@ export const RiskComplianceModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="15"
       title="IT Risk & Compliance"
       description="Matriz de risco 5×5, controlos internos, evidências, não conformidades e auditorias alinhadas a COBIT, ISO 27001 e ISO/IEC 20000."
       kpis={[
@@ -410,34 +212,58 @@ export const RiskComplianceModule: React.FC<{
             </div>
           </div>
 
-          <DataTable
-            rows={rows}
-            loading={loading}
-            onRowClick={openRiskModal}
-            columns={[
-              { key: 'code', label: 'Código', render: (r) => <span className="font-mono font-bold">{r.riskCode}</span> },
-              {
-                key: 'title',
-                label: 'Risco & Controlo',
-                render: (r) => (
-                  <div>
-                    <p className="font-semibold text-slate-900">{r.title}</p>
-                    <p className="text-[11px] text-slate-500">{r.framework} · Evidência: {r.evidenceRef || 'Pendente'}</p>
-                  </div>
-                ),
-              },
-              { key: 'score', label: 'Exposição', align: 'right', render: (r) => `${r.exposureScore} (${r.likelihood}×${r.impact})` },
-              { key: 'lvl', label: 'Nível', render: (r) => <StatusTag value={r.exposureLevel} /> },
-              { key: 'st', label: 'Estado', render: (r) => <StatusTag value={r.status} /> },
-            ]}
-            searchFilter={(r, q) => r.riskCode.toLowerCase().includes(q) || r.title.toLowerCase().includes(q)}
-          />
+          {tab === 'overview' ? (
+            <OverviewGrid>
+              <ChartCard title="Riscos por nível de exposição" empty={!rows.length}>
+                <DonutChartBlock data={countBy(rows, 'exposureLevel')} />
+              </ChartCard>
+              <ChartCard title="Estado de tratamento" empty={!rows.length}>
+                <BarChartBlock data={countBy(rows, 'status')} semantic bars={[{ key: 'value', label: 'Riscos' }]} />
+              </ChartCard>
+              <ChartCard title="Riscos por categoria" empty={!rows.length}>
+                <BarChartBlock data={countBy(rows, 'category', 6)} horizontal bars={[{ key: 'value', label: 'Riscos', color: '#6366f1' }]} />
+              </ChartCard>
+              <ChartCard title="Maior exposição" subtitle="Probabilidade x impacto" className="lg:col-span-2">
+                <BarChartBlock
+                  horizontal
+                  data={[...rows].sort((a, b) => b.exposureScore - a.exposureScore).slice(0, 6).map((r) => ({ name: r.riskCode, value: r.exposureScore }))}
+                  bars={[{ key: 'value', label: 'Exposição', color: '#ef4444' }]}
+                />
+              </ChartCard>
+              <ChartCard title="Enquadramento normativo">
+                <RankList data={countBy(rows, 'framework', 6)} />
+              </ChartCard>
+            </OverviewGrid>
+          ) : (
+            <DataTable
+              rows={rows}
+              loading={loading}
+              onRowClick={openRiskModal}
+              columns={[
+                { key: 'code', label: 'Código', render: (r) => <span className="font-mono font-bold">{r.riskCode}</span> },
+                {
+                  key: 'title',
+                  label: 'Risco & Controlo',
+                  render: (r) => (
+                    <div>
+                      <p className="font-semibold text-slate-900">{r.title}</p>
+                      <p className="text-[11px] text-slate-500">{r.framework} · Evidência: {r.evidenceRef || 'Pendente'}</p>
+                    </div>
+                  ),
+                },
+                { key: 'score', label: 'Exposição', align: 'right', render: (r) => `${r.exposureScore} (${r.likelihood}×${r.impact})` },
+                { key: 'lvl', label: 'Nível', render: (r) => <StatusTag value={r.exposureLevel} /> },
+                { key: 'st', label: 'Estado', render: (r) => <StatusTag value={r.status} /> },
+              ]}
+              searchFilter={(r, q) => r.riskCode.toLowerCase().includes(q) || r.title.toLowerCase().includes(q)}
+            />
+          )}
         </div>
       )}
 
       {/* Risk Detail & Mitigation Edit Modal */}
       {selectedRisk && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form onSubmit={handleSaveRisk} className="bg-white rounded-2xl border border-slate-200 max-w-xl w-full p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -633,7 +459,6 @@ export const ProjectsTasksModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="16"
       title="Project & Task Management"
       description="Gestão de projectos tecnológicos, marcos, dependências, quadro Kanban interactivo, cronograma Gantt e ligação a mudanças/incidentes."
       kpis={[
@@ -675,6 +500,27 @@ export const ProjectsTasksModule: React.FC<{
           </div>
           <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Criar Projecto</button>
         </form>
+      ) : tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Projectos por estado" empty={!data.projects.length}>
+            <DonutChartBlock data={countBy(data.projects, 'status')} />
+          </ChartCard>
+          <ChartCard title="Progresso por projecto" subtitle="% concluído" className="lg:col-span-2" empty={!data.projects.length}>
+            <BarChartBlock horizontal data={data.projects.slice(0, 8).map((p) => ({ name: p.name, value: p.progressPct }))} bars={[{ key: 'value', label: 'Progresso %', color: '#10b981' }]} />
+          </ChartCard>
+          <ChartCard title="Tarefas por estado" empty={!data.tasks.length}>
+            <BarChartBlock data={countBy(data.tasks, 'status')} semantic bars={[{ key: 'value', label: 'Tarefas' }]} />
+          </ChartCard>
+          <ChartCard title="Tarefas por prioridade" empty={!data.tasks.length}>
+            <DonutChartBlock data={countBy(data.tasks, 'priority')} />
+          </ChartCard>
+          <ChartCard title="Carga por responsável" subtitle="Tarefas por concluir">
+            <RankList data={countBy(data.tasks.filter((t) => t.status !== 'Concluída' && t.status !== 'Concluído'), 'assigneeName', 6)} />
+          </ChartCard>
+          <ChartCard title="Orçamento por projecto" subtitle="Valor orçamentado" className="lg:col-span-2 xl:col-span-3" empty={!data.projects.length}>
+            <BarChartBlock data={data.projects.slice(0, 10).map((p) => ({ name: p.projectCode, value: Number(p.budget) || 0 }))} bars={[{ key: 'value', label: 'Orçamento', color: '#0f172a' }]} />
+          </ChartCard>
+        </OverviewGrid>
       ) : (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -921,7 +767,7 @@ export const ReportsAndExecutiveModule: React.FC<{
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-mono text-amber-700 font-semibold">
-            {viewMode === 'executive-dashboard' ? 'Governação & Direcção' : 'Módulo 17 · Analytics'}
+            {viewMode === 'executive-dashboard' ? 'Governação & Direcção' : 'Relatórios & Analytics'}
           </p>
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">
             {viewMode === 'executive-dashboard'

@@ -321,7 +321,7 @@ router.post('/auth/recover-password', validate('POST /auth/recover-password'), a
     });
     res.json({
       message:
-        'Se o email existir no directório Brave Seguros, foram enviadas instruções de recuperação para a equipa de IAM / caixa institucional.',
+        'Se o email existir no directório BRAVE, foram enviadas instruções de recuperação para a equipa de IAM / caixa institucional.',
     });
   } catch (err) {
     console.error('Password recovery error:', err);

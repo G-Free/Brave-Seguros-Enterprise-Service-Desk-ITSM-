@@ -22,10 +22,10 @@ assert.equal(calculatePriorityMatrix('Médio', 'Média'), 'Média');
 assert.equal(calculatePriorityMatrix('Baixo', 'Baixa'), 'Baixa');
 
 // 2. Scrypt Password Hashing & Timing-Safe Verification
-const hash = hashPassword('BraveSeguros#2026');
-assert.equal(verifyPassword('BraveSeguros#2026', hash), true);
+const hash = hashPassword('BraveDesk#2026');
+assert.equal(verifyPassword('BraveDesk#2026', hash), true);
 assert.equal(verifyPassword('SenhaErrada#2026', hash), false);
-assert.equal(verifyPassword('BraveSeguros#2026', 'malformed'), false);
+assert.equal(verifyPassword('BraveDesk#2026', 'malformed'), false);
 
 // 3. HMAC-SHA256 Session Tokens & Expiry Validation
 const validToken = signSessionToken({

@@ -5,6 +5,7 @@ import type { DocumentExportPayload } from '../lib/exportDocs';
 import { AuthUser, MODULES_CATALOG } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
+import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, TrendChartBlock, countBy, perMonth } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
@@ -152,7 +153,6 @@ export const SystemAdminModule: React.FC<{
 
   return (
     <ModuleFrame
-      moduleNumber="18"
       title="System Administration & Configuration"
       description="Configuração geral, estrutura orgânica, perfis RBAC, motor de workflows, integrações externas, backups e trilha imutável de auditoria."
       kpis={[
@@ -216,6 +216,27 @@ export const SystemAdminModule: React.FC<{
             Abrir Pré-Visualização de Relatório
           </button>
         </div>
+      ) : tab === 'overview' ? (
+        <OverviewGrid>
+          <ChartCard title="Actividade auditada por mês" className="lg:col-span-2">
+            <TrendChartBlock data={perMonth(data.auditLogs, (a: any) => a.createdAt)} label="Eventos" color="#6366f1" />
+          </ChartCard>
+          <ChartCard title="Operações" empty={!data.auditLogs.length}>
+            <DonutChartBlock data={countBy(data.auditLogs, 'operation', 6)} semantic={false} />
+          </ChartCard>
+          <ChartCard title="Entidades mais alteradas">
+            <RankList data={countBy(data.auditLogs, 'entityType', 6)} />
+          </ChartCard>
+          <ChartCard title="Utilizadores mais activos">
+            <RankList data={countBy(data.auditLogs, 'actorEmail', 6)} />
+          </ChartCard>
+          <ChartCard title="Resultado das operações" empty={!data.auditLogs.length}>
+            <DonutChartBlock data={countBy(data.auditLogs, 'result')} />
+          </ChartCard>
+          <ChartCard title="Execuções por regra de workflow" className="lg:col-span-2 xl:col-span-3" empty={!data.workflows.length}>
+            <BarChartBlock horizontal data={data.workflows.slice(0, 8).map((w: any) => ({ name: w.name, value: w.executionCount || 0 }))} bars={[{ key: 'value', label: 'Execuções', color: '#0f172a' }]} />
+          </ChartCard>
+        </OverviewGrid>
       ) : (
         <>
       {/* Sub-Section Switcher */}

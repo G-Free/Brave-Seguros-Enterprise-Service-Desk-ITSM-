@@ -25,10 +25,11 @@ const AssetManagementModule = lazy(() => import('./modules/AssetsAndServicesModu
 const CmdbModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.CmdbModule })));
 const KnowledgeBaseModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.KnowledgeBaseModule })));
 const ServiceCatalogModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.ServiceCatalogModule })));
-const ContractsVendorsModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.ContractsVendorsModule })));
+const ContractsVendorsModule = lazy(() => import('./modules/ContractsVendorsModule').then((m) => ({ default: m.ContractsVendorsModule })));
 const ItOperationsModule = lazy(() => import('./modules/InfraAndVendorsModules').then((m) => ({ default: m.ItOperationsModule })));
 const UserAccessModule = lazy(() => import('./modules/UserAccessModule').then((m) => ({ default: m.UserAccessModule })));
-const ItFinancialModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ItFinancialModule })));
+const ItFinancialModule = lazy(() => import('./modules/ItFinancialModule').then((m) => ({ default: m.ItFinancialModule })));
+const TrainingModule = lazy(() => import('./modules/TrainingModule').then((m) => ({ default: m.TrainingModule })));
 const ProjectsTasksModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ProjectsTasksModule })));
 const ReportsAndExecutiveModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.ReportsAndExecutiveModule })));
 const RiskComplianceModule = lazy(() => import('./modules/GovernanceAndBiModules').then((m) => ({ default: m.RiskComplianceModule })));
@@ -394,6 +395,15 @@ export default function App() {
         return (
           <ProjectsTasksModule
             user={authUser}
+            onNotify={notify}
+            onOpenExport={setExportPayload}
+          />
+        );
+      case 'training':
+        return (
+          <TrainingModule
+            user={authUser}
+            lookups={lookups}
             onNotify={notify}
             onOpenExport={setExportPayload}
           />

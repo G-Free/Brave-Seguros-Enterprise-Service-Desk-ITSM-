@@ -4,7 +4,7 @@ import type { ParsedMail } from 'mailparser';
 import { and, eq, gte, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { departments, emailMessages, notifications, ticketComments, ticketHistory, tickets, users } from '../db/schema.ts';
-import { calculatePriorityMatrix, computeSlaDeadlines, evaluateWorkflows, recordAuditLog } from './security.ts';
+import { calculatePriorityMatrix, computeSlaDeadlines, evaluateWorkflows, notifyModuleTeam, recordAuditLog } from './security.ts';
 import { storeAttachment } from './documents.ts';
 import { DEFAULT_EMAIL_CONFIG, getSettingValue, nextSeq, nextYearCode, sendMailViaGateway } from './routes/shared.ts';
 
@@ -246,15 +246,13 @@ export async function processInboundEmail(email: InboundEmail): Promise<IntakeRe
       oldValue: '',
       newValue: `${ticketNumber} criado por email com prioridade ${priority}`,
     });
-    await db.insert(notifications).values({
-      userId: null,
+    await notifyModuleTeam('service-desk', {
       channel: 'Email Entrada',
       eventType: 'Ticket Aberto por Email',
       title: `${ticketNumber} aberto por email`,
       message: `${requesterName} <${sender}>: "${subject}"`,
       linkModule: 'service-desk',
       linkEntityId: ticketNumber,
-      isRead: false,
     });
     await evaluateWorkflows({
       triggerEntity: 'Ticket',

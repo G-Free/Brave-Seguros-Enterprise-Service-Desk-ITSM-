@@ -17,7 +17,8 @@ export interface KpiMetric {
 }
 
 export const ModuleFrame: React.FC<{
-  moduleNumber: string;
+  moduleNumber?: string;
+  eyebrow?: string;
   title: string;
   description: string;
   alerts?: Array<{ label: string; severity: 'critical' | 'warning' }>;
@@ -31,7 +32,7 @@ export const ModuleFrame: React.FC<{
   onExportClick?: () => void;
   children: React.ReactNode;
 }> = ({
-  moduleNumber,
+  eyebrow,
   title,
   description,
   alerts = [],
@@ -60,9 +61,9 @@ export const ModuleFrame: React.FC<{
       {/* Module Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-mono text-amber-700 font-semibold">
-            Módulo {moduleNumber}
-          </p>
+          {eyebrow && (
+            <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">{eyebrow}</p>
+          )}
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">
             {title}
           </h1>

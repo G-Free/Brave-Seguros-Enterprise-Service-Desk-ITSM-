@@ -17,6 +17,7 @@ export type ModuleId =
   | 'it-financial'
   | 'risk-compliance'
   | 'projects-tasks'
+  | 'training'
   | 'reports-bi'
   | 'system-admin'
   | 'integrations-comm'
@@ -32,7 +33,6 @@ export type ModuleCategory =
 
 export interface ModuleDefinition {
   id: Exclude<ModuleId, 'hub' | 'executive-dashboard' | 'ai-assistant'>;
-  number: string;
   title: string;
   shortTitle: string;
   description: string;
@@ -88,7 +88,6 @@ export interface ToastMessage {
 export const MODULES_CATALOG: ModuleDefinition[] = [
   {
     id: 'service-desk',
-    number: '01',
     title: 'Service Desk / Central de Atendimento',
     shortTitle: 'Service Desk',
     description: 'Centralização de tickets, triagem automática, matriz de prioridade e atendimento N1/N2/N3.',
@@ -97,7 +96,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'incident-management',
-    number: '02',
     title: 'Incident Management',
     shortTitle: 'Gestão de Incidentes',
     description: 'Gestão completa de incidentes de TI e Sala de Coordenação para Major Incidents.',
@@ -106,7 +104,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'problem-management',
-    number: '03',
     title: 'Problem Management',
     shortTitle: 'Gestão de Problemas',
     description: 'Análise de causa-raiz (5 Porquês e Ishikawa), erros conhecidos e soluções de contorno.',
@@ -115,7 +112,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'change-management',
-    number: '04',
     title: 'Change Management',
     shortTitle: 'Gestão de Mudanças',
     description: 'Pedidos RFC, avaliação de risco, aprovações CAB, janelas de manutenção e conflitos.',
@@ -124,7 +120,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'service-requests',
-    number: '05',
     title: 'Service Request Management',
     shortTitle: 'Pedidos de Serviço',
     description: 'Catálogo de pedidos, formulários dinâmicos, fluxos de aprovação e execução.',
@@ -133,7 +128,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'sla-management',
-    number: '06',
     title: 'SLA & Performance Management',
     shortTitle: 'Gestão de SLA',
     description: 'Acordos de nível de serviço, calendários úteis, alertas preventivos e cumprimento.',
@@ -142,7 +136,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'asset-management',
-    number: '07',
     title: 'Asset Management',
     shortTitle: 'Gestão de Activos',
     description: 'Inventário patrimonial de hardware/software, garantias, ciclo de vida e QR Code.',
@@ -151,7 +144,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'cmdb',
-    number: '08',
     title: 'CMDB / Configuration Management',
     shortTitle: 'CMDB & Dependências',
     description: 'Base de configuração, CIs críticos, mapa de dependências e análise de impacto.',
@@ -160,7 +152,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'knowledge-base',
-    number: '09',
     title: 'Knowledge Base',
     shortTitle: 'Base de Conhecimento',
     description: 'Artigos técnicos, procedimentos operacionais, versionamento e sugestão inteligente.',
@@ -169,7 +160,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'service-catalog',
-    number: '10',
     title: 'Service Catalog',
     shortTitle: 'Catálogo de Serviços',
     description: 'Portfólio oficial de serviços de TI por categoria, criticidade, SLA e dependências.',
@@ -178,7 +168,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'user-access',
-    number: '11',
     title: 'User & Access Management',
     shortTitle: 'Utilizadores & Acessos',
     description: 'Directório de colaboradores, equipas, controlo RBAC, MFA e aprovações de acesso.',
@@ -187,7 +176,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'it-operations',
-    number: '12',
     title: 'IT Operations Management',
     shortTitle: 'Operações de TI',
     description: 'Monitorização de infra-estrutura, disponibilidade, capacidade e janelas de manutenção.',
@@ -196,7 +184,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'contracts-vendors',
-    number: '13',
     title: 'Contract & Vendor Management',
     shortTitle: 'Contratos & Fornecedores',
     description: 'Gestão de fornecedores tecnológicos, contratos, renovações e alertas de vencimento.',
@@ -205,7 +192,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'it-financial',
-    number: '14',
     title: 'IT Financial Management',
     shortTitle: 'Gestão Financeira TI',
     description: 'Orçamento CAPEX/OPEX, custos por serviço/departamento, desvios e ROI em AOA/USD/EUR.',
@@ -214,7 +200,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'risk-compliance',
-    number: '15',
     title: 'IT Risk & Compliance',
     shortTitle: 'Risco & Conformidade',
     description: 'Matriz de risco 5×5, controlos internos, evidências e auditorias COBIT / ISO 27001 / 20000.',
@@ -223,7 +208,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'projects-tasks',
-    number: '16',
     title: 'Project & Task Management',
     shortTitle: 'Projectos & Tarefas',
     description: 'Portfólio de projectos de TI, marcos, quadro Kanban, cronograma Gantt e entregas.',
@@ -231,8 +215,15 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
     iconName: 'FolderKanban',
   },
   {
+    id: 'training',
+    title: 'Controlo de Formação',
+    shortTitle: 'Formação',
+    description: 'Plano de formação da área de TI: acções, fornecedores, participantes, horas, custos e certificações.',
+    category: 'Governação & BI',
+    iconName: 'GraduationCap',
+  },
+  {
     id: 'reports-bi',
-    number: '17',
     title: 'Reports & Business Intelligence',
     shortTitle: 'Relatórios & BI',
     description: 'Dashboards interactivos, métricas de desempenho, tendências e exportação documental.',
@@ -241,7 +232,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'system-admin',
-    number: '18',
     title: 'System Administration & Configuration',
     shortTitle: 'Administração do Sistema',
     description: 'Parametrização geral, matriz RBAC, motor de workflows, integrações e auditoria.',
@@ -250,7 +240,6 @@ export const MODULES_CATALOG: ModuleDefinition[] = [
   },
   {
     id: 'integrations-comm',
-    number: '19',
     title: 'Comunicação Service Desk & Email',
     shortTitle: 'Integração & Email',
     description: 'Configuração de integração bidireccional com outros Service Desks (receber/enviar pedidos) e gateway de Email.',

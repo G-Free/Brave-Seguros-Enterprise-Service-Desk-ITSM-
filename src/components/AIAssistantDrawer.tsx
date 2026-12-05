@@ -39,7 +39,7 @@ const MANUAL_SECTIONS: ManualChapter[] = [
     steps: [
       'Acesso por perfil RBAC: o sistema aplica controlo de permissões no servidor e no cliente (Super Administrador tem acesso integral aos 18 módulos).',
       'Âmbitos de dados: "all" (toda a organização), "department" (direcção do utilizador) e "own" (apenas tickets/pedidos próprios).',
-      'Trilha de auditoria imutável: todas as criações, aprovações CAB, alterações de estado e exportações são registadas no Módulo 18.',
+      'Trilha de auditoria imutável: todas as criações, aprovações CAB, alterações de estado e exportações são registadas em Administração do Sistema.',
     ],
     rules:
       'A IA apenas consulta registos autorizados ao perfil activo e nunca executa alterações sem confirmação humana explícita.',
@@ -54,7 +54,7 @@ const MANUAL_SECTIONS: ManualChapter[] = [
       'Impacto Alto + Urgência Alta → Prioridade Crítica (ex.: indisponibilidade do Core Bancário/Seguros).',
       'Impacto Alto + Urgência Média ou Impacto Médio + Urgência Alta → Prioridade Alta.',
       'Impacto Baixo + Urgência Baixa → Prioridade Baixa; restantes combinações → Prioridade Média.',
-      'Os prazos de Primeira Resposta e Resolução são associados à política de SLA activa e monitorizados no Módulo 06.',
+      'Os prazos de Primeira Resposta e Resolução são associados à política de SLA activa e monitorizados em Gestão de SLA.',
     ],
     rules:
       'Tickets em estado "Pendente" podem pausar a contagem de SLA conforme política operacional configurada.',
@@ -62,7 +62,7 @@ const MANUAL_SECTIONS: ManualChapter[] = [
   },
   ...MODULES_CATALOG.map((mod) => ({
     id: mod.id,
-    badge: `Módulo ${mod.number} · ${mod.category}`,
+    badge: mod.category,
     title: mod.title,
     summary: mod.description,
     steps: getModuleManualSteps(mod.id),
@@ -137,7 +137,7 @@ function getModuleManualSteps(id: string): string[] {
     case 'integrations-comm':
       return [
         'Configure o URL de saída, autenticação e chave de entrada Webhook para trocar pedidos completos com outros Service Desks.',
-        'Active o envio SMTP e a recepção por Email (Email-to-Request) para converter emails recebidos automaticamente em pedidos no Módulo 05.',
+        'Active o envio SMTP e a recepção por Email (Email-to-Request) para converter emails recebidos automaticamente em Pedidos de Serviço.',
         'Utilize os painéis de teste integrados e consulte o Histórico de Comunicações auditado.',
       ];
     default:
@@ -250,7 +250,7 @@ export const AIAssistantDrawer: React.FC<{
   const askAiAboutChapter = (chapter: ManualChapter) => {
     setActiveTab('chat');
     sendMessage(
-      `Explica-me como operar "${chapter.title}" (${chapter.badge}) segundo as boas práticas ITIL 4 na Brave Seguros.`
+      `Explica-me como operar "${chapter.title}" (${chapter.badge}) segundo as boas práticas ITIL 4 na BRAVE.`
     );
   };
 

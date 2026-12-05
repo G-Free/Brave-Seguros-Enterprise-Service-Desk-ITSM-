@@ -1,12 +1,12 @@
 import express, { Router } from 'express';
 import { simpleParser } from 'mailparser';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { attachments } from '../../db/schema.ts';
 import { requireAuth } from '../authMiddleware.ts';
 import type { AuthRequest } from '../authMiddleware.ts';
-import { recordAuditLog } from '../security.ts';
-import { ATTACHMENT_CATEGORIES, MAX_ATTACHMENT_BYTES, resolveEntityAccess, storeAttachment } from '../documents.ts';
+import { hasPermission, recordAuditLog } from '../security.ts';
+import { ATTACHMENT_CATEGORIES, MAX_ATTACHMENT_BYTES, moduleForCountableEntity, resolveEntityAccess, storeAttachment } from '../documents.ts';
 import type { EntityType } from '../documents.ts';
 
 export const router = Router();
@@ -27,7 +27,37 @@ const listColumns = {
   createdAt: attachments.createdAt,
 };
 
-const AUDIT_ENTITY: Record<string, string> = { ticket: 'Ticket', incident: 'Incident', service_request: 'ServiceRequest', change: 'Change' };
+const AUDIT_ENTITY: Record<string, string> = {
+  ticket: 'Ticket',
+  incident: 'Incident',
+  service_request: 'ServiceRequest',
+  change: 'Change',
+  financial_record: 'FinancialRecord',
+  contract: 'Contract',
+  vendor: 'Vendor',
+  training: 'Training',
+};
+
+/** Number of documents per record of one type, e.g. to flag rows with a contract attached. */
+router.get('/attachments/counts', requireAuth, async (req: AuthRequest, res) => {
+  const entityType = String(req.query.entityType || '');
+  const module = moduleForCountableEntity(entityType);
+  if (!module) return res.status(400).json({ error: 'Tipo de registo inválido.' });
+  const user = req.authUser!;
+  if (user.roleCode !== 'super_admin' && !hasPermission(user.permissions, module, 'view')) {
+    return res.status(403).json({ error: 'Sem permissão para este módulo.' });
+  }
+  const rows = await db
+    .select({
+      entityId: attachments.entityId,
+      total: sql<number>`count(*)::int`,
+      contracts: sql<number>`count(*) filter (where ${attachments.category} = 'Contrato assinado')::int`,
+    })
+    .from(attachments)
+    .where(eq(attachments.entityType, entityType))
+    .groupBy(attachments.entityId);
+  res.json(Object.fromEntries(rows.map((r) => [r.entityId, { total: r.total, contracts: r.contracts }])));
+});
 
 router.get('/attachments', requireAuth, async (req: AuthRequest, res) => {
   const entityType = String(req.query.entityType || '');

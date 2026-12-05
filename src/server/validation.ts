@@ -25,7 +25,8 @@ const BOOL_FIELDS = new Set([
 const NUM_FIELDS = new Set([
   'acquisitionValue', 'availabilityPct', 'cpuLoad', 'memoryLoad', 'latencyMs', 'performanceScore', 'contractValue',
   'actualAmount', 'budgetAmount', 'roiPercent', 'likelihood', 'budget', 'progressPct', 'firstResponseMinutes',
-  'resolutionMinutes', 'escalationPercent', 'satisfactionScore', 'smtpPort', 'inboundPort',
+  'resolutionMinutes', 'escalationPercent', 'satisfactionScore', 'smtpPort', 'inboundPort', 'proposalValue', 'renewYears',
+  'hours', 'cost', 'capacity', 'score',
 ]);
 const JSON_FIELDS = new Set(['fiveWhysJson', 'ishikawaJson', 'linkedIncidentIds', 'formDataJson', 'notificationPrefs', 'permissionsJson', 'value', 'timelineEntry', 'history', 'attachments', 'context']);
 const LONG_FIELDS = new Set(['autoReplyTemplate', 'description', 'content', 'body', 'bodyText', 'message', 'implementationPlan', 'rollbackPlan', 'impactAnalysis', 'postIncidentReport', 'recoveryPlan', 'commPlan', 'remediationPlan', 'executionNotes', 'controlDescription', 'mitigationPlan', 'summary', 'note', 'resolutionSummary', 'rootCause']);
@@ -137,10 +138,16 @@ const FIELDS: Record<string, string[]> = {
   'POST /service-catalog': ['approvalRequired', 'availabilityHours', 'category', 'code', 'criticality', 'dependenciesText', 'description', 'name', 'ownerName', 'publicationStatus', 'requirements'],
   'POST /it-operations': ['availabilityPct', 'capacityNote', 'cpuLoad', 'latencyMs', 'maintenanceWindow', 'memoryLoad', 'status', 'targetName', 'targetType'],
   'PATCH /it-operations/:id': ['alertMessage', 'lastIntervention', 'status'],
-  'POST /vendors': ['category', 'contactEmail', 'contactName', 'contactPhone', 'name', 'performanceScore', 'taxId'],
+  'POST /vendors': ['address', 'category', 'contactEmail', 'contactName', 'contactPhone', 'name', 'notes', 'performanceScore', 'proposalCurrency', 'proposalDate', 'proposalSubject', 'proposalValue', 'status', 'taxId', 'website'],
+  'PATCH /vendors/:id': ['address', 'category', 'contactEmail', 'contactName', 'contactPhone', 'name', 'notes', 'performanceScore', 'proposalCurrency', 'proposalDate', 'proposalSubject', 'proposalValue', 'status', 'taxId', 'website'],
   'POST /contracts': ['contractValue', 'contractualSla', 'currency', 'endDate', 'servicesCovered', 'startDate', 'status', 'title', 'vendorId'],
-  'PATCH /contracts/:id': ['contractualSla', 'endDate', 'status'],
-  'POST /financial': ['actualAmount', 'budgetAmount', 'category', 'currency', 'departmentId', 'description', 'fiscalPeriod', 'recordType', 'roiPercent', 'varianceNotes'],
+  'PATCH /contracts/:id': ['contractValue', 'contractualSla', 'currency', 'endDate', 'renewalType', 'renewYears', 'servicesCovered', 'startDate', 'status', 'title', 'warrantyTerms'],
+  'POST /financial': ['actualAmount', 'budgetAmount', 'category', 'contractId', 'currency', 'departmentId', 'description', 'fiscalPeriod', 'invoiceRef', 'recordType', 'roiPercent', 'status', 'varianceNotes', 'vendorId'],
+  'PATCH /financial/:id': ['actualAmount', 'budgetAmount', 'category', 'contractId', 'currency', 'departmentId', 'description', 'fiscalPeriod', 'invoiceRef', 'recordType', 'roiPercent', 'status', 'varianceNotes', 'vendorId'],
+  'POST /trainings': ['area', 'capacity', 'certification', 'cost', 'currency', 'departmentId', 'endDate', 'hours', 'location', 'modality', 'objective', 'provider', 'startDate', 'status', 'title', 'vendorId'],
+  'PATCH /trainings/:id': ['area', 'capacity', 'certification', 'cost', 'currency', 'departmentId', 'endDate', 'hours', 'location', 'modality', 'objective', 'provider', 'startDate', 'status', 'title', 'vendorId'],
+  'POST /trainings/:id/participants': ['userId', 'participantName', 'attendance', 'notes'],
+  'PATCH /training-participants/:id': ['attendance', 'score', 'certificateCode', 'certificateExpiry', 'notes'],
   'POST /risks': ['category', 'controlDescription', 'dueDate', 'evidenceRef', 'framework', 'impact', 'likelihood', 'mitigationPlan', 'ownerName', 'status', 'title'],
   'PATCH /risks/:id': ['evidenceRef', 'impact', 'likelihood', 'mitigationPlan', 'status'],
   'POST /projects': ['budget', 'currency', 'endDate', 'linkedRefs', 'managerName', 'name', 'objective', 'startDate', 'status', 'teamName'],

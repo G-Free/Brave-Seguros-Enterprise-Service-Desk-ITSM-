@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { db } from '../db/index.ts';
-import { auditLogs, notifications, slaPolicies, workflowExecutions, workflows } from '../db/schema.ts';
+import { auditLogs, notifications, roles, slaPolicies, users, workflowExecutions, workflows } from '../db/schema.ts';
 import { eq, sql } from 'drizzle-orm';
 
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
@@ -418,20 +418,74 @@ export async function evaluateWorkflows(params: {
           .where(eq(workflows.id, rule.id));
 
         if (rule.actionExpr.toLowerCase().includes('notificar')) {
-          await db.insert(notifications).values({
-            userId: params.notifyUserId ?? null,
-            channel: 'In-App',
-            eventType: rule.name,
-            title: `Automação: ${rule.name}`,
-            message: `${params.entityRef} accionou a regra "${rule.conditionExpr}" → ${rule.actionExpr}.`,
-            linkModule: params.triggerEntity === 'Mudança' ? 'change-management' : 'service-desk',
-            linkEntityId: params.entityRef,
-            isRead: false,
-          });
+          const linkModule = params.triggerEntity === 'Mudança' ? 'change-management' : 'service-desk';
+          await notifyModuleTeam(
+            linkModule,
+            {
+              eventType: rule.name,
+              title: `Automação: ${rule.name}`,
+              message: `${params.entityRef} accionou a regra "${rule.conditionExpr}" -> ${rule.actionExpr}.`,
+              linkModule,
+              linkEntityId: params.entityRef,
+            },
+            params.notifyUserId ?? null
+          );
         }
       }
     }
   } catch (err) {
     console.error('Workflow evaluation error:', err);
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Notifications are always addressed to specific people. A notification for
+// "the team" is fanned out to every active user whose role can act on the
+// module, so each person has their own read state and only sees their own.
+// ---------------------------------------------------------------------------
+export type NotificationPayload = {
+  channel?: string;
+  eventType: string;
+  title: string;
+  message: string;
+  linkModule?: string;
+  linkEntityId?: string;
+};
+
+const MAX_FANOUT = 200;
+
+export async function resolveModuleRecipients(moduleKey: string, operation = 'edit'): Promise<number[]> {
+  const rows = await db
+    .select({ id: users.id, status: users.status, code: roles.code, perms: roles.permissionsJson })
+    .from(users)
+    .innerJoin(roles, eq(users.roleId, roles.id));
+  return rows
+    .filter((r) => r.status === 'Activo' && r.code !== 'super_admin' && hasPermission(r.perms, moduleKey, operation))
+    .map((r) => r.id)
+    .slice(0, MAX_FANOUT);
+}
+
+export async function notifyUsers(userIds: Array<number | null | undefined>, payload: NotificationPayload) {
+  const ids = [...new Set(userIds.filter((v): v is number => typeof v === 'number' && v > 0))];
+  if (ids.length === 0) return 0;
+  await db.insert(notifications).values(
+    ids.map((userId) => ({
+      userId,
+      channel: payload.channel || 'In-App',
+      eventType: payload.eventType,
+      title: payload.title,
+      message: payload.message,
+      linkModule: payload.linkModule || 'service-desk',
+      linkEntityId: payload.linkEntityId || '',
+      isRead: false,
+    }))
+  );
+  return ids.length;
+}
+
+/** Notify one person if known, otherwise everyone who works the module. */
+export async function notifyModuleTeam(moduleKey: string, payload: NotificationPayload, directUserId?: number | null) {
+  if (directUserId) return notifyUsers([directUserId], payload);
+  return notifyUsers(await resolveModuleRecipients(moduleKey), payload);
 }

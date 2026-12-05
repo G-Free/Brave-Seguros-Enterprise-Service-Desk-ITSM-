@@ -266,7 +266,7 @@ router.post('/changes', validate('POST /changes'), requireAuth, requirePermissio
         technicalApproval: isStandard ? 'Aprovada' : 'Pendente',
         businessApproval: isStandard ? 'Aprovada' : 'Pendente',
         cabStatus: isStandard ? 'Pré-aprovada (Standard)' : 'Aguarda CAB',
-        cabMembers: body.cabMembers || 'Comité CAB Brave Seguros',
+        cabMembers: body.cabMembers || 'Comité CAB BRAVE',
         scheduledStart: body.scheduledStart || '2026-12-12 02:00',
         scheduledEnd: body.scheduledEnd || '2026-12-12 04:00',
         maintenanceWindow: body.maintenanceWindow || 'Fim-de-semana (02:00–04:00 WAT)',
