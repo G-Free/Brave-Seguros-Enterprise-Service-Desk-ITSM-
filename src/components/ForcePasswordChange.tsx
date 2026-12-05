@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { KeyRound, LogOut } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { AuthUser } from '../types/itsm';
-import { BraveSegurosLogo } from './BrandUI';
+import { BraveLogo } from './BrandUI';
+import { APP_NAME, ORGANIZATION_NAME } from '../lib/brand';
 
 /**
  * Shown when an administrator created or reset the account: the user must replace the
@@ -41,7 +42,13 @@ export const ForcePasswordChange: React.FC<{ user: AuthUser; onDone: () => Promi
   return (
     <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
       <form onSubmit={submit} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-7 w-full max-w-md space-y-4">
-        <BraveSegurosLogo size={36} />
+        <div className="flex items-center gap-2.5">
+          <BraveLogo size={36} />
+          <div>
+            <p className="text-sm font-extrabold tracking-[0.18em] text-slate-900 leading-none">BRAVE</p>
+            <p className="text-[11px] text-amber-600 font-medium mt-1">Enterprise Service Desk (ITSM)</p>
+          </div>
+        </div>
         <div>
           <h1 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><KeyRound className="w-5 h-5 text-amber-600" /> Defina a sua palavra-passe</h1>
           <p className="text-xs text-slate-600 mt-1">

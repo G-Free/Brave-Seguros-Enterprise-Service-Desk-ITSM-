@@ -12,7 +12,8 @@ import {
   Server,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { BraveSegurosLogo } from './BrandUI';
+import { BraveLogo } from './BrandUI';
+import { APP_BRAND, APP_NAME, APP_TAGLINE } from '../lib/brand';
 
 interface DemoProfile {
   id: number;
@@ -171,14 +172,10 @@ export const AuthScreen: React.FC<{
         />
         <div className="relative z-10 max-w-xl">
           <div className="flex items-center gap-3.5">
-            <BraveSegurosLogo size={44} inverted />
+            <BraveLogo size={48} inverted />
             <div>
-              <p className="text-xs font-medium tracking-wide text-amber-400">
-                BRAVE SEGUROS, S.A.
-              </p>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-                Enterprise Service Desk (ITSM)
-              </h1>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[0.18em] text-white leading-none">{APP_BRAND}</h1>
+              <p className="text-sm sm:text-base font-medium text-amber-400 mt-1.5">{APP_TAGLINE}</p>
             </div>
           </div>
 
@@ -249,7 +246,7 @@ export const AuthScreen: React.FC<{
             </h2>
             <p className="text-sm text-slate-600 mt-1">
               {mode === 'login'
-                ? 'Autentique-se com a sua conta institucional Brave Seguros.'
+                ? `Autentique-se com a sua conta institucional ${APP_NAME}.`
                 : mode === 'bootstrap'
                 ? 'Defina a palavra-passe local inicial para a conta de administração.'
                 : 'Solicite o restabelecimento seguro das suas credenciais de acesso.'}

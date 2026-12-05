@@ -57,7 +57,7 @@ export const IntegrationsCommModule: React.FC<{
     smtpUser: 'servicedesk@braveseguros.co.ao',
     smtpPassword: '',
     hasSmtpPassword: false,
-    senderName: 'Brave Seguros • Enterprise Service Desk',
+    senderName: 'BRAVE Enterprise Service Desk (ITSM)',
     senderEmail: 'servicedesk@braveseguros.co.ao',
     notifyOnCreate: true,
     notifyOnForward: true,
@@ -88,7 +88,7 @@ export const IntegrationsCommModule: React.FC<{
   });
   const [testEmailOut, setTestEmailOut] = useState({
     to: user.email,
-    subject: 'Teste de Comunicação SMTP — Brave Seguros Service Desk',
+    subject: 'Teste de Comunicação SMTP — BRAVE Enterprise Service Desk (ITSM)',
     body: 'Mensagem de verificação de envio de notificações e pedidos por email.',
   });
   const [simInboundMail, setSimInboundMail] = useState({

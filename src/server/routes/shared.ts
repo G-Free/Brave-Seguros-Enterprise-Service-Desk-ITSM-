@@ -1,3 +1,4 @@
+import { APP_NAME } from '../../lib/brand.ts';
 import { Router, Response } from 'express';
 import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import crypto from 'crypto';
@@ -202,7 +203,7 @@ export const DEFAULT_EMAIL_CONFIG = {
   smtpEncryption: 'STARTTLS',
   smtpUser: 'servicedesk@braveseguros.co.ao',
   smtpPassword: '',
-  senderName: 'Brave Seguros • Enterprise Service Desk',
+  senderName: APP_NAME,
   senderEmail: 'servicedesk@braveseguros.co.ao',
   notifyOnCreate: true,
   notifyOnForward: true,
@@ -270,7 +271,7 @@ export async function sendMailViaGateway(msg: { to: string; subject: string; tex
       tls: { minVersion: 'TLSv1.2' },
     });
     const info = await transport.sendMail({
-      from: { name: String(cfg.senderName || 'Brave Seguros Service Desk'), address: String(cfg.senderEmail) },
+      from: { name: String(cfg.senderName || APP_NAME), address: String(cfg.senderEmail) },
       to: msg.to,
       subject: msg.subject.replace(/[\r\n]+/g, ' ').slice(0, 300),
       text: msg.text.slice(0, 100_000),

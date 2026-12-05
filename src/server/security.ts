@@ -161,7 +161,7 @@ export function verifyTotpLikeCode(secret: string | null | undefined, code: stri
   return ok;
 }
 
-export function buildOtpAuthUri(secret: string, accountEmail: string, issuer = 'Brave Seguros ITSM'): string {
+export function buildOtpAuthUri(secret: string, accountEmail: string, issuer = 'BRAVE ESD (ITSM)'): string {
   const label = encodeURIComponent(`${issuer}:${accountEmail}`);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }

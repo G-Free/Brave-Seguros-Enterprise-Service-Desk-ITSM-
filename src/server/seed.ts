@@ -2077,7 +2077,7 @@ async function runSeed(): Promise<void> {
       settingKey: 'general',
       category: 'Configuração Geral',
       settingValueJson: {
-        appName: 'Brave Seguros • Enterprise Service Desk',
+        appName: 'BRAVE Enterprise Service Desk (ITSM)',
         organization: 'Brave Seguros, S.A.',
         language: 'Português (AO/PT)',
         timezone: 'Africa/Luanda (WAT UTC+1)',
