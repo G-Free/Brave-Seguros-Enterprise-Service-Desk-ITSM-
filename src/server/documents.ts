@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { attachments, changes, contracts, financialRecords, incidents, serviceRequests, tickets, trainings, vendors } from '../db/schema.ts';
+import { attachments, changes, contracts, financialRecords, incidents, policyDocuments, serviceRequests, tickets, trainings, vendors } from '../db/schema.ts';
 import type { AuthenticatedUser } from './authMiddleware.ts';
 import { hasPermission } from './security.ts';
 
@@ -24,10 +24,12 @@ export const ATTACHMENT_CATEGORIES = [
   'Certificado',
   'Lista de presenças',
   'Programa',
+  'Documento assinado',
+  'Parecer',
   'Outro',
 ] as const;
 
-export const ENTITY_TYPES = ['ticket', 'incident', 'service_request', 'change', 'financial_record', 'contract', 'vendor', 'training'] as const;
+export const ENTITY_TYPES = ['ticket', 'incident', 'service_request', 'change', 'financial_record', 'contract', 'vendor', 'training', 'policy'] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 
 const ENTITY_MODULE: Record<EntityType, string> = {
@@ -39,10 +41,11 @@ const ENTITY_MODULE: Record<EntityType, string> = {
   contract: 'contracts-vendors',
   vendor: 'contracts-vendors',
   training: 'training',
+  policy: 'risk-compliance',
 };
 
 /** Records whose access boundary is the module permission alone (no requester/owner). */
-const MODULE_SCOPED: EntityType[] = ['incident', 'change', 'financial_record', 'contract', 'vendor', 'training'];
+const MODULE_SCOPED: EntityType[] = ['incident', 'change', 'financial_record', 'contract', 'vendor', 'training', 'policy'];
 
 /** Counts per record are only offered where the module permission alone decides access. */
 export function moduleForCountableEntity(entityType: string): string | null {
@@ -130,6 +133,10 @@ async function loadEntity(entityType: EntityType, entityId: number) {
     case 'vendor': {
       const [r] = await db.select().from(vendors).where(eq(vendors.id, entityId));
       return r ? { ref: r.code, requesterId: null, assigneeId: null, departmentId: null } : null;
+    }
+    case 'policy': {
+      const [r] = await db.select().from(policyDocuments).where(eq(policyDocuments.id, entityId));
+      return r ? { ref: r.code, requesterId: null, assigneeId: null, departmentId: r.departmentId } : null;
     }
     case 'training': {
       const [r] = await db.select().from(trainings).where(eq(trainings.id, entityId));

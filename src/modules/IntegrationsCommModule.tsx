@@ -26,7 +26,7 @@ export const IntegrationsCommModule: React.FC<{
   onRefreshMetrics: () => void;
 }> = ({ user, lookups, onNotify, onOpenExport, onRefreshMetrics }) => {
   const [tab, setTab] = useState<ModuleSubTab>('overview');
-  const [section, setSection] = useState<'servicedesk' | 'email' | 'logs'>('servicedesk');
+  const [section, setSection] = useState<'servicedesk' | 'email' | 'registry' | 'logs'>('servicedesk');
   const [loading, setLoading] = useState(true);
   const [logs, setLogs] = useState<any[]>([]);
   const [integrationsList, setIntegrationsList] = useState<any[]>([]);
@@ -254,8 +254,8 @@ export const IntegrationsCommModule: React.FC<{
 
   return (
     <ModuleFrame
-      title="Comunicação Service Desk & Email"
-      description="Configuração bidireccional para enviar/receber pedidos com outros Service Desks externos e enviar ou receber pedidos por Email."
+      title="Integrações & Comunicação"
+      description="Ponto único de integrações: Service Desks externos (receber/enviar pedidos), email de entrada e saída, e registo das integrações API / AD."
       kpis={[
         { label: 'Service Desk Externo', value: extCfg.enabled ? 'Activo' : 'Inactivo', tone: extCfg.enabled ? 'emerald' : 'amber' },
         { label: 'Envio SMTP', value: emailCfg.smtpEnabled ? 'Activo' : 'Config.', tone: emailCfg.smtpEnabled ? 'emerald' : 'amber' },
@@ -342,6 +342,7 @@ export const IntegrationsCommModule: React.FC<{
         {[
           { id: 'servicedesk', label: 'Service Desk Externo (Receber & Enviar)' },
           { id: 'email', label: 'Email SMTP & Submissão por Email' },
+          { id: 'registry', label: `Integrações API / AD (${integrationsList.length})` },
           { id: 'logs', label: `Histórico de Comunicações (${logs.length})` },
         ].map((s) => (
           <button
@@ -854,6 +855,21 @@ export const IntegrationsCommModule: React.FC<{
             </div>
           </div>
         </div>
+      )}
+
+      {section === 'registry' && (
+        <DataTable
+          rows={integrationsList}
+          columns={[
+            { key: 'code', label: 'Código', render: (i) => <span className="font-mono font-bold">{i.code}</span> },
+            { key: 'name', label: 'Integração', render: (i) => <span className="font-semibold">{i.name}</span> },
+            { key: 'type', label: 'Protocolo / Tipo', render: (i) => i.integrationType },
+            { key: 'url', label: 'Endpoint', render: (i) => <span className="font-mono text-[11px]">{i.endpointUrl}</span> },
+            { key: 'auth', label: 'Autenticação', render: (i) => i.authMode },
+            { key: 'status', label: 'Estado', render: (i) => <StatusTag value={i.status} /> },
+          ]}
+          searchFilter={(i, q) => i.name.toLowerCase().includes(q) || i.integrationType.toLowerCase().includes(q)}
+        />
       )}
 
       {section === 'logs' && (

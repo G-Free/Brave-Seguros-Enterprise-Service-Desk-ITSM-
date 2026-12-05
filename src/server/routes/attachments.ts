@@ -36,6 +36,7 @@ const AUDIT_ENTITY: Record<string, string> = {
   contract: 'Contract',
   vendor: 'Vendor',
   training: 'Training',
+  policy: 'PolicyDocument',
 };
 
 /** Number of documents per record of one type, e.g. to flag rows with a contract attached. */

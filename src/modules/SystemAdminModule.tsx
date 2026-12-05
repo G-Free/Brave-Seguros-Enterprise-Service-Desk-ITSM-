@@ -36,7 +36,7 @@ export const SystemAdminModule: React.FC<{
   });
 
   const [tab, setTab] = useState<ModuleSubTab>('overview');
-  const [adminSection, setAdminSection] = useState<'general' | 'org' | 'rbac' | 'workflows' | 'integrations' | 'audit'>('general');
+  const [adminSection, setAdminSection] = useState<'general' | 'org' | 'workflows' | 'audit'>('general');
   const [generalCfg, setGeneralCfg] = useState({
     appName: 'BRAVE Enterprise Service Desk (ITSM)',
     language: 'Português (AO/PT)',
@@ -46,7 +46,6 @@ export const SystemAdminModule: React.FC<{
   });
   const [wfForm, setWfForm] = useState({ name: '', triggerEntity: 'Ticket', conditionExpr: 'SE prioridade == Crítica', actionExpr: 'Notificar imediatamente Gestor de Service Desk', description: '' });
   const [deptForm, setDeptForm] = useState({ code: '', name: '', branch: 'Sede Luanda', costCenter: '', managerName: '' });
-  const [roleForm, setRoleForm] = useState({ name: '', code: '', description: '', dataScope: 'department' });
 
   const load = async () => {
     try {
@@ -113,27 +112,6 @@ export const SystemAdminModule: React.FC<{
     }
   };
 
-  const createCustomRole = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/roles', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...roleForm,
-          permissionsJson: {
-            'service-desk': ['view', 'create', 'edit'],
-            'knowledge-base': ['view'],
-            'service-catalog': ['view'],
-          },
-        }),
-      });
-      onNotify('success', 'Perfil RBAC personalizado criado');
-      setRoleForm({ name: '', code: '', description: '', dataScope: 'department' });
-      load();
-    } catch (e: any) {
-      onNotify('error', 'Erro ao criar perfil', e.message);
-    }
-  };
 
   const exportBackup = async () => {
     try {
@@ -154,7 +132,7 @@ export const SystemAdminModule: React.FC<{
   return (
     <ModuleFrame
       title="System Administration & Configuration"
-      description="Configuração geral, estrutura orgânica, perfis RBAC, motor de workflows, integrações externas, backups e trilha imutável de auditoria."
+      description="Configuração geral, estrutura orgânica, motor de workflows, backups e trilha imutável de auditoria."
       kpis={[
         { label: 'Perfis RBAC', value: data.roles.length },
         { label: 'Departamentos', value: data.departments.length },
@@ -239,6 +217,9 @@ export const SystemAdminModule: React.FC<{
         </OverviewGrid>
       ) : (
         <>
+      <p className="text-[11px] text-slate-500">
+        Os perfis RBAC gerem-se em Utilizadores & Acessos (Configurações) e as integrações API / AD em Integrações & Comunicação.
+      </p>
       {/* Sub-Section Switcher */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200">
@@ -246,9 +227,7 @@ export const SystemAdminModule: React.FC<{
             [
               ['general', 'Configuração Geral'],
               ['org', 'Estrutura Orgânica'],
-              ['rbac', 'Perfis RBAC'],
               ['workflows', 'Motor de Workflows'],
-              ['integrations', 'Integrações API / AD'],
               ['audit', 'Trilha de Auditoria'],
             ] as const
           ).map(([k, lbl]) => (
@@ -334,55 +313,6 @@ export const SystemAdminModule: React.FC<{
         </div>
       )}
 
-      {adminSection === 'rbac' && (
-        <div className="space-y-5">
-          <form onSubmit={createCustomRole} className="bg-white rounded-2xl border border-slate-200 p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
-            <div>
-              <label className="block text-[11px] font-semibold mb-1">Nome do Perfil *</label>
-              <input required value={roleForm.name} onChange={(e) => setRoleForm({ ...roleForm, name: e.target.value })} placeholder="Ex: Operador NOC" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold mb-1">Código *</label>
-              <input required value={roleForm.code} onChange={(e) => setRoleForm({ ...roleForm, code: e.target.value })} placeholder="noc_operator" className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold mb-1">Âmbito de Dados</label>
-              <select value={roleForm.dataScope} onChange={(e) => setRoleForm({ ...roleForm, dataScope: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                <option value="all">Global (Organização)</option>
-                <option value="department">Departamento</option>
-                <option value="team">Equipa</option>
-                <option value="own">Próprio</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold mb-1">Descrição</label>
-              <input value={roleForm.description} onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-            </div>
-            <button type="submit" className="py-2 px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold">Criar Perfil RBAC</button>
-          </form>
-
-          <DataTable
-            rows={data.roles}
-            columns={[
-              { key: 'name', label: 'Perfil RBAC', render: (r) => <span className="font-bold text-slate-900">{r.name}</span> },
-              { key: 'code', label: 'Código', render: (r) => <span className="font-mono text-xs">{r.code}</span> },
-              { key: 'scope', label: 'Âmbito', render: (r) => <StatusTag value={r.dataScope} /> },
-              { key: 'desc', label: 'Descrição', render: (r) => r.description },
-              {
-                key: 'mods',
-                label: 'Módulos Autorizados',
-                align: 'right',
-                render: (r) =>
-                  r.permissionsJson?.['*']
-                    ? `Todos (${MODULES_CATALOG.length})`
-                    : Object.values(r.permissionsJson || {}).filter((arr: any) => Array.isArray(arr) && arr.length > 0).length,
-              },
-            ]}
-            searchFilter={(r, q) => r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q)}
-          />
-        </div>
-      )}
-
       {adminSection === 'workflows' && (
         <div className="space-y-5">
           <form onSubmit={createWorkflow} className="bg-white rounded-2xl border border-slate-200 p-5 grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
@@ -451,21 +381,6 @@ export const SystemAdminModule: React.FC<{
             searchFilter={(w, q) => w.name.toLowerCase().includes(q) || w.code.toLowerCase().includes(q)}
           />
         </div>
-      )}
-
-      {adminSection === 'integrations' && (
-        <DataTable
-          rows={data.integrations}
-          columns={[
-            { key: 'code', label: 'Código', render: (i) => <span className="font-mono font-bold">{i.code}</span> },
-            { key: 'name', label: 'Integração', render: (i) => <span className="font-semibold">{i.name}</span> },
-            { key: 'type', label: 'Protocolo / Tipo', render: (i) => i.integrationType },
-            { key: 'url', label: 'Endpoint', render: (i) => <span className="font-mono text-[11px]">{i.endpointUrl}</span> },
-            { key: 'auth', label: 'Autenticação', render: (i) => i.authMode },
-            { key: 'status', label: 'Estado', render: (i) => <StatusTag value={i.status} /> },
-          ]}
-          searchFilter={(i, q) => i.name.toLowerCase().includes(q) || i.integrationType.toLowerCase().includes(q)}
-        />
       )}
 
       {adminSection === 'audit' && (

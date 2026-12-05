@@ -30,11 +30,13 @@ type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: strin
 // ============================================================================
 // MODULE 15 — IT RISK & COMPLIANCE (5x5 Risk Matrix)
 // ============================================================================
-export const RiskComplianceModule: React.FC<{
+export const RiskRegisterModule: React.FC<{
   user: AuthUser;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, onNotify, onOpenExport }) => {
+  sections?: React.ComponentProps<typeof ModuleFrame>['sections'];
+  onRisksLoaded?: (rows: any[]) => void;
+}> = ({ user, onNotify, onOpenExport, sections, onRisksLoaded }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
@@ -59,7 +61,9 @@ export const RiskComplianceModule: React.FC<{
   const load = async () => {
     setLoading(true);
     try {
-      setRows(await apiFetch('/api/risks'));
+      const list = await apiFetch<any[]>('/api/risks');
+      setRows(list);
+      onRisksLoaded?.(list);
     } catch (e: any) {
       onNotify('error', 'Erro ao carregar matriz de riscos', e.message);
     } finally {
@@ -123,6 +127,7 @@ export const RiskComplianceModule: React.FC<{
     <ModuleFrame
       title="IT Risk & Compliance"
       description="Matriz de risco 5×5, controlos internos, evidências, não conformidades e auditorias alinhadas a COBIT, ISO 27001 e ISO/IEC 20000."
+      sections={sections}
       kpis={[
         { label: 'Total Riscos', value: rows.length },
         { label: 'Críticos (≥15)', value: rows.filter((r) => r.exposureLevel === 'Crítico').length, tone: 'red' },

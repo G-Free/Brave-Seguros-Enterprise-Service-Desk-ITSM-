@@ -30,6 +30,8 @@ export const ModuleFrame: React.FC<{
   createLabel?: string;
   onCreateClick?: () => void;
   onExportClick?: () => void;
+  /** Section switcher for modules made of several areas (e.g. Riscos | Normativos). */
+  sections?: { value: string; options: Array<{ value: string; label: string }>; onChange: (v: string) => void };
   children: React.ReactNode;
 }> = ({
   eyebrow,
@@ -44,6 +46,7 @@ export const ModuleFrame: React.FC<{
   createLabel = 'Criar Novo Registo',
   onCreateClick,
   onExportClick,
+  sections,
   children,
 }) => {
   const tabLabels: Record<ModuleSubTab, string> = {
@@ -61,6 +64,24 @@ export const ModuleFrame: React.FC<{
       {/* Module Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
+          {sections && sections.options.length > 1 && (
+            <div role="tablist" aria-label="Áreas do módulo" className="inline-flex flex-wrap gap-1 p-1 mb-3 rounded-xl bg-slate-100">
+              {sections.options.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={sections.value === o.value}
+                  onClick={() => sections.onChange(o.value)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                    sections.value === o.value ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          )}
           {eyebrow && (
             <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">{eyebrow}</p>
           )}

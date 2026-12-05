@@ -60,7 +60,7 @@ const MANUAL_SECTIONS: ManualChapter[] = [
       'Tickets em estado "Pendente" podem pausar a contagem de SLA conforme política operacional configurada.',
     targetModule: 'sla-management',
   },
-  ...MODULES_CATALOG.map((mod) => ({
+  ...MODULES_CATALOG.filter((mod) => !mod.mergedInto).map((mod) => ({
     id: mod.id,
     badge: mod.category,
     title: mod.title,

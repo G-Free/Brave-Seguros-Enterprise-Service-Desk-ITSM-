@@ -21,6 +21,7 @@ import { DataColumn, DataTable } from '../components/DataTable';
 import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, TrendChartBlock, countBy, perMonth } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 import { RecordDocuments } from '../components/RecordDocuments';
+import { can } from '../lib/permissions';
 
 export interface TicketRow {
   id: number;
@@ -57,6 +58,10 @@ export interface TicketRow {
 }
 
 interface TicketDossierData {
+  linked?: {
+    incident: { id: number; code: string; status: string; severity: string; isMajor: boolean } | null;
+    serviceRequest: { id: number; code: string; approvalStatus: string; fulfillmentStatus: string } | null;
+  };
   ticket: TicketRow;
   comments: Array<{
     id: number;
@@ -131,7 +136,8 @@ export const ServiceDeskModule: React.FC<{
   onNotify: (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
   onOpenExport: (payload: DocumentExportPayload) => void;
   onRefreshMetrics: () => void;
-}> = ({ user, lookups, highlightRef, onNotify, onOpenExport, onRefreshMetrics }) => {
+  onNavigate?: (mod: any, ref?: string) => void;
+}> = ({ user, lookups, highlightRef, onNotify, onOpenExport, onRefreshMetrics, onNavigate }) => {
   const [rows, setRows] = useState<TicketRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('records');
@@ -1128,6 +1134,16 @@ export const ServiceDeskModule: React.FC<{
 
                   {/* Right Column: Documents, Routing, SLA, KB Suggestions */}
                   <div className="space-y-4">
+                    <LinkedRecordsPanel
+                      dossier={selectedDossier}
+                      user={user}
+                      onNotify={onNotify}
+                      onChanged={async () => {
+                        await openDossier(selectedDossier.ticket.id);
+                        loadTickets();
+                      }}
+                      onNavigate={onNavigate}
+                    />
                     <RecordDocuments entityType="ticket" record={selectedDossier.ticket} user={user} onNotify={onNotify} />
                     <div className="p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
                       <p className="font-bold text-slate-900">Gestão & Encaminhamento</p>
@@ -1233,5 +1249,87 @@ export const ServiceDeskModule: React.FC<{
         </div>
       )}
     </ModuleFrame>
+  );
+};
+
+/** Incident / service request linked to this ticket, and the actions to create them. */
+const LinkedRecordsPanel: React.FC<{
+  dossier: TicketDossierData;
+  user: AuthUser;
+  onNotify: (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
+  onChanged: () => void;
+  onNavigate?: (mod: any, ref?: string) => void;
+}> = ({ dossier, user, onNotify, onChanged, onNavigate }) => {
+  const [busy, setBusy] = useState(false);
+  const t = dossier.ticket;
+  const linked = dossier.linked || { incident: null, serviceRequest: null };
+  const closed = ['Resolvido', 'Encerrado', 'Cancelado'].includes(t.status);
+  const canEscalate = can(user, 'service-desk', 'edit') && can(user, 'incident-management', 'create');
+  const canConvert = can(user, 'service-desk', 'edit') && can(user, 'service-requests', 'create');
+
+  const run = async (path: string, body: Record<string, unknown>, ok: (r: any) => string) => {
+    setBusy(true);
+    try {
+      const r = await apiFetch<any>(`/api/tickets/${t.id}/${path}`, { method: 'POST', body: JSON.stringify(body) });
+      onNotify('success', ok(r));
+      onChanged();
+    } catch (e: any) {
+      onNotify('error', 'Não foi possível concluir', e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="p-4 rounded-xl border border-slate-200 space-y-2.5 text-xs">
+      <p className="font-bold text-slate-900">Registos ligados</p>
+      {linked.incident ? (
+        <button
+          type="button"
+          onClick={() => onNavigate?.('incident-management', linked.incident!.code)}
+          className="w-full text-left p-2.5 rounded-lg bg-red-50 border border-red-200 hover:bg-red-100"
+        >
+          <span className="block font-mono font-bold text-red-900">{linked.incident.code}{linked.incident.isMajor ? ' · Major Incident' : ''}</span>
+          <span className="block text-[11px] text-red-800">Severidade {linked.incident.severity} · {linked.incident.status} · abrir</span>
+        </button>
+      ) : null}
+      {linked.serviceRequest ? (
+        <button
+          type="button"
+          onClick={() => onNavigate?.('service-requests', linked.serviceRequest!.code)}
+          className="w-full text-left p-2.5 rounded-lg bg-sky-50 border border-sky-200 hover:bg-sky-100"
+        >
+          <span className="block font-mono font-bold text-sky-900">{linked.serviceRequest.code}</span>
+          <span className="block text-[11px] text-sky-800">
+            Aprovação {linked.serviceRequest.approvalStatus} · {linked.serviceRequest.fulfillmentStatus} · abrir
+          </span>
+        </button>
+      ) : null}
+      {!linked.incident && !linked.serviceRequest && <p className="text-[11px] text-slate-500">Sem incidente nem pedido de serviço ligado.</p>}
+      {!closed && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {!linked.incident && canEscalate && (
+            <>
+              <button type="button" disabled={busy} onClick={() => run('escalate-incident', {}, (r) => `Escalado para ${r.incidentCode}`)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold hover:bg-slate-50 disabled:opacity-50">
+                Escalar para incidente
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => window.confirm('Abrir Major Incident com sala de coordenação (War Room)?') && run('escalate-incident', { isMajor: true, severity: 'Crítica' }, (r) => `Major Incident ${r.incidentCode} aberto`)}
+                className="px-2.5 py-1.5 rounded-lg bg-red-700 text-white font-semibold disabled:opacity-50"
+              >
+                Major Incident
+              </button>
+            </>
+          )}
+          {!linked.serviceRequest && canConvert && (
+            <button type="button" disabled={busy} onClick={() => run('convert-request', {}, (r) => `Pedido ${r.requestCode} criado`)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold hover:bg-slate-50 disabled:opacity-50">
+              Converter em pedido de serviço
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 };

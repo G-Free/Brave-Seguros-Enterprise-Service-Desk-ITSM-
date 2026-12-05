@@ -9,3 +9,17 @@ export function can(user: AuthUser, moduleKey: string, operation: string): boole
   const mod = perms[moduleKey];
   return !!mod && (mod.includes('*') || mod.includes(operation));
 }
+
+/** Permission areas folded into a navigation module (e.g. CMDB inside Activos & Configuração). */
+const MERGED_AREAS: Record<string, string[]> = { 'asset-management': ['cmdb'] };
+
+/** Whether the user may open a navigation module (any of its permission areas grants view). */
+export function canViewModule(user: AuthUser, moduleId: string): boolean {
+  return [moduleId, ...(MERGED_AREAS[moduleId] || [])].some((m) => can(user, m, 'view'));
+}
+
+/** Navigation target for a module id, resolving merged areas (cmdb -> asset-management). */
+export function navTarget(moduleId: string): string {
+  for (const [host, areas] of Object.entries(MERGED_AREAS)) if (areas.includes(moduleId)) return host;
+  return moduleId;
+}

@@ -34,10 +34,12 @@ const CATEGORY_HINTS: Record<string, string> = {
   Certificado: 'Certificado de conclusão ou certificação obtida',
   'Lista de presenças': 'Folha de presenças assinada',
   Programa: 'Programa / conteúdo programático',
+  'Documento assinado': 'Versão assinada pelo aprovador (digitalizada)',
+  Parecer: 'Parecer jurídico, de compliance ou técnico',
 };
 const FICHA_CATEGORIES = ['Ficha assinada', 'Comprovativo de email', 'Autorização', 'Evidência', 'Outro'];
 
-export type DocEntityType = FichaKind | 'financial_record' | 'contract' | 'vendor' | 'training';
+export type DocEntityType = FichaKind | 'financial_record' | 'contract' | 'vendor' | 'training' | 'policy';
 const FICHA_TYPES: DocEntityType[] = ['ticket', 'incident', 'service_request', 'change'];
 
 /** Upload categories per kind of record (the server accepts the union). */
@@ -46,6 +48,7 @@ const CATEGORIES_BY_TYPE: Partial<Record<DocEntityType, string[]>> = {
   contract: ['Contrato assinado', 'Adenda', 'Proposta', 'Factura', 'Autorização', 'Comprovativo de email', 'Outro'],
   vendor: ['Proposta', 'Certidão / Alvará', 'Contrato assinado', 'Comprovativo de email', 'Outro'],
   training: ['Certificado', 'Lista de presenças', 'Programa', 'Factura', 'Proposta', 'Outro'],
+  policy: ['Documento assinado', 'Parecer', 'Autorização', 'Comprovativo de email', 'Evidência', 'Outro'],
 };
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.eml,.msg,.docx,.xlsx,.txt';
 const MAX_BYTES = 4 * 1024 * 1024;

@@ -108,6 +108,21 @@ const STRICT: Record<string, ZodTypeAny> = {
     })
     .strip()
     .refine((o) => Boolean(o.rawMime) || (Boolean(o.fromEmail) && Boolean(o.subject)), 'Envie rawMime ou fromEmail + subject.'),
+  'POST /policies': z.object({
+    title: z.string().trim().min(3).max(300), docType: z.string().max(40).optional(), summary: z.string().max(2000).optional(), content: z.string().max(200_000).optional(),
+    framework: short.optional(), audience: z.string().max(40).optional(), departmentId: idLike.optional().nullable(), ownerId: idLike.optional().nullable(),
+    requiresAck: boolLike.optional(), effectiveDate: z.string().max(10).optional(), reviewDate: z.string().max(10).optional(),
+    linkedRiskIds: z.array(idLike).max(50).optional(), changeNote: z.string().max(1000).optional(),
+  }).strip(),
+  'PATCH /policies/:id': z.object({
+    title: z.string().trim().min(3).max(300).optional(), docType: z.string().max(40).optional(), summary: z.string().max(2000).optional(), content: z.string().max(200_000).optional(),
+    framework: short.optional(), audience: z.string().max(40).optional(), departmentId: idLike.optional().nullable(), ownerId: idLike.optional().nullable(),
+    requiresAck: boolLike.optional(), effectiveDate: z.string().max(10).optional(), reviewDate: z.string().max(10).optional(),
+    linkedRiskIds: z.array(idLike).max(50).optional(), changeNote: z.string().max(1000).optional(),
+  }).strip(),
+  'POST /policies/:id/action': z.object({ note: z.string().max(1000).optional() }).strip(),
+  'POST /tickets/:id/escalate-incident': z.object({ isMajor: boolLike.optional(), severity: z.enum(['Crítica', 'Alta', 'Média', 'Baixa']).optional(), impactAnalysis: z.string().max(5000).optional() }).strip(),
+  'POST /tickets/:id/convert-request': z.object({ catalogItemId: idLike.optional(), requestType: z.string().trim().max(200).optional() }).strip(),
   'POST /chat': z.object({
     message: z.string().trim().min(1).max(4000),
     history: z.array(z.object({ role: z.enum(['user', 'model']), text: z.string().max(4000) })).max(20).optional(),
@@ -121,9 +136,9 @@ const FIELDS: Record<string, string[]> = {
   'POST /admin/departments': ['branch', 'code', 'costCenter', 'managerName', 'name', 'unit'],
   'POST /assets': ['acquisitionDate', 'acquisitionValue', 'assetTag', 'brand', 'category', 'currency', 'departmentId', 'ipAddress', 'lifecycleStage', 'location', 'macAddress', 'model', 'name', 'ownerUserId', 'serialNumber', 'status', 'vendorId', 'warrantyEnd'],
   'PATCH /assets/:id': ['lifecycleStage', 'location', 'maintenanceNote', 'ownerUserId', 'status'],
-  'POST /cmdb/items': ['ciCode', 'ciType', 'criticality', 'environment', 'name', 'operationalStatus', 'ownerName', 'version'],
+  'POST /cmdb/items': ['assetId', 'ciCode', 'ciType', 'criticality', 'environment', 'name', 'operationalStatus', 'ownerName', 'version'],
   'POST /cmdb/relationships': ['impactWeight', 'notes', 'relationshipType', 'sourceCiId', 'targetCiId'],
-  'PATCH /cmdb/items/:id': ['criticality', 'environment', 'operationalStatus', 'version'],
+  'PATCH /cmdb/items/:id': ['assetId', 'criticality', 'environment', 'operationalStatus', 'version'],
   'PATCH /integrations-hub/external-sd': ['authHeaderName', 'authMode', 'autoForwardNewRequests', 'defaultDepartmentId', 'enabled', 'includeAllDetails', 'outboundApiKey', 'outboundMethod', 'outboundUrl', 'partnerName', 'rotateInboundSecret'],
   'PATCH /integrations-hub/email': ['allowedSenderDomains', 'autoReplyEnabled', 'defaultDepartmentId', 'defaultRequestType', 'inboundEnabled', 'inboundHost', 'inboundMailbox', 'inboundPort', 'inboundProtocol', 'notifyOnApprove', 'notifyOnCreate', 'notifyOnForward', 'rotateInboundMailSecret', 'senderEmail', 'senderName', 'smtpEnabled', 'smtpEncryption', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpUser', 'emailTicketType', 'emailDefaultImpact', 'emailDefaultUrgency', 'imapEnabled', 'inboundUser', 'inboundPassword', 'inboundTls', 'autoReplySubject', 'autoReplyTemplate'],
   'POST /incidents': ['commPlan', 'commanderName', 'description', 'impactAnalysis', 'isMajor', 'recoveryPlan', 'serviceId', 'severity', 'teamsInvolved', 'ticketId', 'title'],

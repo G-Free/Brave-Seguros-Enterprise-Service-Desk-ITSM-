@@ -7,6 +7,7 @@ import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
 import { RecordDocuments } from '../components/RecordDocuments';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
+import { useTicketRefs } from '../lib/ticketRefs';
 import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, ReportsPanel, TrendChartBlock, countBy, perMonth } from '../components/Charts';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
@@ -17,10 +18,12 @@ type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: strin
 export const IncidentManagementModule: React.FC<{
   user: AuthUser;
   lookups: LookupsData;
+  highlightRef?: string;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, lookups, onNotify, onOpenExport }) => {
+}> = ({ user, lookups, highlightRef, onNotify, onOpenExport }) => {
   const [rows, setRows] = useState<any[]>([]);
+  const ticketRefs = useTicketRefs(rows);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selected, setSelected] = useState<any | null>(null);
@@ -38,7 +41,12 @@ export const IncidentManagementModule: React.FC<{
   const load = async () => {
     setLoading(true);
     try {
-      setRows(await apiFetch('/api/incidents'));
+      const list = await apiFetch<any[]>('/api/incidents');
+      setRows(list);
+      if (highlightRef) {
+        const hit = list.find((r) => r.incidentCode === highlightRef);
+        if (hit) setSelected(hit);
+      }
     } catch (e: any) {
       onNotify('error', 'Erro ao carregar incidentes', e.message);
     } finally {
@@ -53,8 +61,8 @@ export const IncidentManagementModule: React.FC<{
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiFetch('/api/incidents', { method: 'POST', body: JSON.stringify(form) });
-      onNotify('success', 'Incidente registado');
+      const created = await apiFetch<any>('/api/incidents', { method: 'POST', body: JSON.stringify(form) });
+      onNotify('success', 'Incidente registado', created.ticketNumber ? `${created.incidentCode} · ticket ${created.ticketNumber} aberto no Service Desk` : created.incidentCode);
       setForm({ ...form, title: '', description: '', impactAnalysis: '', recoveryPlan: '' });
       setTab('records');
       load();
@@ -178,6 +186,7 @@ export const IncidentManagementModule: React.FC<{
             loading={loading}
             columns={[
               { key: 'code', label: 'Código', render: (r) => <span className="font-mono font-bold">{r.incidentCode}</span> },
+              { key: 'ticket', label: 'Ticket', render: (r) => <span className="font-mono text-[11px] text-slate-600">{ticketRefs[r.ticketId]?.ticketNumber || '—'}</span> },
               {
                 key: 'title',
                 label: 'Incidente',
@@ -1034,8 +1043,10 @@ export const ServiceRequestModule: React.FC<{
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
   onRefreshMetrics: () => void;
-}> = ({ user, lookups, preselectedService, onNotify, onOpenExport, onRefreshMetrics }) => {
+  highlightRef?: string;
+}> = ({ user, lookups, preselectedService, onNotify, onOpenExport, onRefreshMetrics, highlightRef }) => {
   const [rows, setRows] = useState<any[]>([]);
+  const ticketRefs = useTicketRefs(rows);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>(preselectedService ? 'create' : 'overview');
   const [selected, setSelected] = useState<any | null>(null);
@@ -1061,6 +1072,9 @@ export const ServiceRequestModule: React.FC<{
       if (selected) {
         const refreshed = data.find((r) => r.id === selected.id);
         if (refreshed) setSelected(refreshed);
+      } else if (highlightRef) {
+        const hit = data.find((r) => r.requestCode === highlightRef);
+        if (hit) setSelected(hit);
       }
     } catch (e: any) {
       onNotify('error', 'Erro ao carregar pedidos', e.message);
@@ -1265,6 +1279,7 @@ export const ServiceRequestModule: React.FC<{
           loading={loading}
           columns={[
             { key: 'code', label: 'Código', render: (r) => <span className="font-mono font-bold">{r.requestCode}</span> },
+            { key: 'ticket', label: 'Ticket', render: (r) => <span className="font-mono text-[11px] text-slate-600">{ticketRefs[r.ticketId]?.ticketNumber || '—'}</span> },
             {
               key: 'type',
               label: 'Pedido & Detalhes',

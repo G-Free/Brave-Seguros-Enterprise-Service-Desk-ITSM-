@@ -25,6 +25,9 @@ import {
   nextSeq,
 } from './shared.ts';
 import type { AuthRequest } from './shared.ts';
+import { linkedRecords } from '../ticketLinks.ts';
+import { hasPermission } from './shared.ts';
+import { inArray } from 'drizzle-orm';
 
 export const router = Router();
 
@@ -125,6 +128,29 @@ router.post('/tickets', validate('POST /tickets'), requireAuth, requirePermissio
   }
 });
 
+/** Ticket number/status for records linked to tickets (incidents, service requests). */
+router.get('/tickets/refs', requireAuth, async (req: AuthRequest, res) => {
+  const user = req.authUser!;
+  const allowed =
+    user.roleCode === 'super_admin' || ['service-desk', 'incident-management', 'service-requests'].some((m) => hasPermission(user.permissions, m, 'view'));
+  if (!allowed) return res.status(403).json({ error: 'Sem permissão.' });
+  // Incident managers and global-scope users resolve any ticket; everyone else only their own scope.
+  const viaRecords = user.roleCode === 'super_admin' || user.dataScope === 'all' || hasPermission(user.permissions, 'incident-management', 'view');
+  const ids = String(req.query.ids || '')
+    .split(',')
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0)
+    .slice(0, 500);
+  if (!ids.length) return res.json({});
+  // Without incident/request access, only tickets in the user's own scope are resolved.
+  const scope = viaRecords ? undefined : ticketScopeWhere(user);
+  const rows = await db
+    .select({ id: tickets.id, ticketNumber: tickets.ticketNumber, status: tickets.status })
+    .from(tickets)
+    .where(scope ? and(inArray(tickets.id, ids), scope) : inArray(tickets.id, ids));
+  res.json(Object.fromEntries(rows.map((r) => [r.id, { ticketNumber: r.ticketNumber, status: r.status }])));
+});
+
 router.get('/tickets/:id/dossier', requireAuth, requirePermission('service-desk', 'view'), async (req: AuthRequest, res) => {
   try {
     const id = parseId(req.params.id);
@@ -146,7 +172,7 @@ router.get('/tickets/:id/dossier', requireAuth, requirePermission('service-desk'
 
     const canSeeInternal = req.authUser!.dataScope !== 'own' || ticket.assigneeId === req.authUser!.id;
     const comments = canSeeInternal ? allComments : allComments.filter((c) => !c.isInternal);
-    res.json({ ticket, comments, history, slaEvents: slaEv, suggestedArticles: matchedKb });
+    res.json({ ticket, comments, history, slaEvents: slaEv, suggestedArticles: matchedKb, linked: await linkedRecords(id) });
   } catch (err) {
     console.error('Ticket dossier error:', err);
     res.status(500).json({ error: 'Erro ao carregar dossiê 360º do ticket.' });

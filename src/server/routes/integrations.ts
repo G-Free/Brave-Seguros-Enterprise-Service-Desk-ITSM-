@@ -41,6 +41,7 @@ import {
   notifyModuleTeam,
 } from './shared.ts';
 import type { AuthRequest } from './shared.ts';
+import { createLinkedTicket } from '../ticketLinks.ts';
 
 export const router = Router();
 
@@ -566,10 +567,25 @@ router.post('/integrations/inbound-request', validate('POST /integrations/inboun
         : {}),
     };
 
+    const extTicket = await createLinkedTicket(
+      {
+        type: 'Pedido',
+        title,
+        description: String(b.description || title),
+        category: 'Pedido de Serviço',
+        requesterId: null,
+        requesterName: String(b.requesterName || 'Integração Service Desk'),
+        departmentId: targetDept?.id ?? null,
+        origin: 'Service Desk Externo',
+      },
+      { id: null, fullName: String(formData['Sistema Parceiro']) }
+    );
+
     const [created] = await db
       .insert(serviceRequests)
       .values({
         requestCode,
+        ticketId: extTicket.id,
         requesterName: String(b.requesterName || 'Integração Service Desk'),
         departmentId: targetDept?.id ?? null,
         requestType: title,

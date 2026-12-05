@@ -736,3 +736,63 @@ export const trainingParticipants = pgTable(
   },
   (t) => [index('training_participants_training_idx').on(t.trainingId), index('training_participants_user_idx').on(t.userId)]
 );
+
+// Governance documents (Risk & Compliance): policies, memos, standards, procedures, circulars.
+export const policyDocuments = pgTable(
+  'policy_documents',
+  {
+    id: serial('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    docType: text('doc_type').notNull().default('Política'), // Política | Memorando | Norma | Procedimento | Circular | Regulamento
+    title: text('title').notNull(),
+    summary: text('summary').notNull().default(''),
+    content: text('content').notNull().default(''),
+    version: integer('version').notNull().default(1),
+    // Rascunho | Em revisão | Aprovado | Publicado | Obsoleto
+    status: text('status').notNull().default('Rascunho'),
+    framework: text('framework').notNull().default(''),
+    audience: text('audience').notNull().default('Todos'), // Todos | Departamento | Área de TI
+    departmentId: integer('department_id').references(() => departments.id),
+    requiresAck: boolean('requires_ack').notNull().default(true),
+    ownerId: integer('owner_id').references(() => users.id),
+    approverId: integer('approver_id').references(() => users.id),
+    approvedAt: timestamp('approved_at'),
+    publishedAt: timestamp('published_at'),
+    effectiveDate: text('effective_date').notNull().default(''),
+    reviewDate: text('review_date').notNull().default(''),
+    linkedRiskIds: jsonb('linked_risk_ids').$type<number[]>().notNull().default([]),
+    changeNote: text('change_note').notNull().default(''),
+    createdById: integer('created_by_id').references(() => users.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [index('policy_documents_status_idx').on(t.status)]
+);
+
+export const policyDocumentVersions = pgTable(
+  'policy_document_versions',
+  {
+    id: serial('id').primaryKey(),
+    documentId: integer('document_id').references(() => policyDocuments.id, { onDelete: 'cascade' }).notNull(),
+    version: integer('version').notNull(),
+    title: text('title').notNull(),
+    content: text('content').notNull().default(''),
+    changeNote: text('change_note').notNull().default(''),
+    approvedByName: text('approved_by_name').notNull().default(''),
+    publishedAt: timestamp('published_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('policy_versions_doc_ver_uq').on(t.documentId, t.version)]
+);
+
+export const policyAcknowledgements = pgTable(
+  'policy_acknowledgements',
+  {
+    id: serial('id').primaryKey(),
+    documentId: integer('document_id').references(() => policyDocuments.id, { onDelete: 'cascade' }).notNull(),
+    version: integer('version').notNull(),
+    userId: integer('user_id').references(() => users.id).notNull(),
+    acknowledgedAt: timestamp('acknowledged_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('policy_ack_doc_ver_user_uq').on(t.documentId, t.version, t.userId), index('policy_ack_user_idx').on(t.userId)]
+);

@@ -26,6 +26,8 @@ import {
   systemSettings,
   trainingParticipants,
   trainings,
+  policyDocuments,
+  policyDocumentVersions,
   teams,
   ticketComments,
   ticketHistory,
@@ -103,7 +105,7 @@ export async function ensureSeeded(): Promise<void> {
 /** Aligns the code_seq_* sequences with the rows already present (run after seeding/imports). */
 export async function syncCodeSequences(): Promise<void> {
   await db.execute(sql.raw(`DO $$ DECLARE t text; BEGIN
-    FOREACH t IN ARRAY ARRAY['workflows','assets','configuration_items','incidents','problems','changes','it_operations','vendors','contracts','financial_records','risks','projects','service_requests','tickets','knowledge_articles','service_catalog','trainings'] LOOP
+    FOREACH t IN ARRAY ARRAY['workflows','assets','configuration_items','incidents','problems','changes','it_operations','vendors','contracts','financial_records','risks','projects','service_requests','tickets','knowledge_articles','service_catalog','trainings','policy_documents'] LOOP
       EXECUTE format('SELECT setval(%L, GREATEST((SELECT count(*) FROM %I), 1), (SELECT count(*) FROM %I) > 0)', 'code_seq_' || t, t, t);
     END LOOP;
   END $$;`));
@@ -958,7 +960,7 @@ async function runSeed(): Promise<void> {
     .insert(assets)
     .values([
       {
-        assetTag: 'BS-SRV-001',
+        assetTag: 'BRV-SRV-001',
         name: 'Servidor Core Apólices Node A',
         category: 'Servidores',
         brand: 'Dell EMC',
@@ -981,7 +983,7 @@ async function runSeed(): Promise<void> {
         ],
       },
       {
-        assetTag: 'BS-FW-002',
+        assetTag: 'BRV-FW-002',
         name: 'Firewall Perimetral Sede HA-01',
         category: 'Equipamentos de segurança',
         brand: 'Fortinet',
@@ -1002,7 +1004,7 @@ async function runSeed(): Promise<void> {
         maintenanceHistoryJson: [],
       },
       {
-        assetTag: 'BS-NB-014',
+        assetTag: 'BRV-NB-014',
         name: 'Portátil Direcção de Sinistros',
         category: 'Portáteis',
         brand: 'Lenovo',
@@ -1023,7 +1025,7 @@ async function runSeed(): Promise<void> {
         maintenanceHistoryJson: [],
       },
       {
-        assetTag: 'BS-SW-009',
+        assetTag: 'BRV-SW-009',
         name: 'Switch Core Distribuição L3',
         category: 'Equipamentos de rede',
         brand: 'Cisco',
@@ -1046,7 +1048,7 @@ async function runSeed(): Promise<void> {
         ],
       },
       {
-        assetTag: 'BS-PRT-022',
+        assetTag: 'BRV-PRT-022',
         name: 'Multifuncional Impressão Apólices',
         category: 'Impressoras',
         brand: 'HP',
@@ -1067,7 +1069,7 @@ async function runSeed(): Promise<void> {
         maintenanceHistoryJson: [],
       },
       {
-        assetTag: 'BS-LIC-105',
+        assetTag: 'BRV-LIC-105',
         name: 'Pacote Licenças Microsoft 365 E3 (250)',
         category: 'Licenças',
         brand: 'Microsoft',
@@ -2107,6 +2109,52 @@ async function runSeed(): Promise<void> {
     { trainingId: trnItil.id, userId: insertedUsers[3].id, participantName: insertedUsers[3].fullName, attendance: 'Faltou' },
     { trainingId: trnNse.id, userId: insertedUsers[4].id, participantName: insertedUsers[4].fullName, attendance: 'Inscrito' },
   ]);
+
+  const polContent =
+    '# 1. Objectivo\nEstabelecer os princípios de protecção da informação da BRAVE.\n\n# 2. Âmbito\nAplica-se a todos os colaboradores, prestadores e sistemas.\n\n# 3. Regras\n- Palavras-passe pessoais e intransmissíveis, com MFA nos acessos remotos.\n- Informação classificada como confidencial não sai da organização sem autorização.\n- Incidentes de segurança são comunicados de imediato ao Service Desk.\n\n# 4. Incumprimento\nO incumprimento pode originar processo disciplinar.';
+  const [pol] = await db
+    .insert(policyDocuments)
+    .values({
+      code: 'POL-2026-001',
+      docType: 'Política',
+      title: 'Política de Segurança da Informação',
+      summary: 'Princípios e regras obrigatórias de protecção da informação.',
+      content: polContent,
+      version: 1,
+      status: 'Publicado',
+      framework: 'ISO/IEC 27001:2022',
+      audience: 'Todos',
+      requiresAck: true,
+      ownerId: uCarlos.id,
+      approverId: uCarlos.id,
+      approvedAt: new Date('2026-03-01T09:00:00Z'),
+      publishedAt: new Date('2026-03-02T09:00:00Z'),
+      effectiveDate: '2026-03-02',
+      reviewDate: '2027-03-01',
+      createdById: uCarlos.id,
+    })
+    .returning();
+  await db.insert(policyDocumentVersions).values({
+    documentId: pol.id,
+    version: 1,
+    title: pol.title,
+    content: polContent,
+    approvedByName: uCarlos.fullName,
+    publishedAt: new Date('2026-03-02T09:00:00Z'),
+  });
+  await db.insert(policyDocuments).values({
+    code: 'MEM-2026-002',
+    docType: 'Memorando',
+    title: 'Janela de manutenção dos sistemas centrais em Dezembro',
+    summary: 'Indisponibilidade programada do Core e do portal no fim de semana de 20 de Dezembro.',
+    content: '# Assunto\nManutenção programada.\n\n# Determinação\n- As equipas de negócio devem planear o trabalho fora da janela.',
+    status: 'Em revisão',
+    audience: 'Todos',
+    requiresAck: false,
+    ownerId: uCarlos.id,
+    createdById: uCarlos.id,
+    reviewDate: '',
+  });
 
   await db.insert(notifications).values([
     {
