@@ -58,3 +58,23 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Login: one travelling pulse along the request flow; static for reduced motion. */
+.auth-flow-line {
+  stroke-dashoffset: 540;
+  animation: auth-flow-draw 1.6s ease-out 0.2s forwards;
+}
+@keyframes auth-flow-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-flow-line {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .auth-flow-pulse {
+    display: none;
+  }
+}

@@ -7,21 +7,10 @@
  * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
  */
 import React, { useEffect, useState } from 'react';
-import {
-  AlertCircle,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Lock,
-  Mail,
-  Shield,
-  ShieldCheck,
-  Server,
-} from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock3, Eye, EyeOff, FileClock, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { BraveLogo } from './BrandUI';
-import { APP_BRAND, APP_NAME, APP_TAGLINE } from '../lib/brand';
+import { APP_BRAND, APP_TAGLINE } from '../lib/brand';
 
 interface DemoProfile {
   id: number;
@@ -53,11 +42,16 @@ export const AuthScreen: React.FC<{
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
+  const [serviceUp, setServiceUp] = useState<boolean | null>(null);
 
   useEffect(() => {
     apiFetch<AuthStatusResponse>('/api/auth/status')
-      .then((res) => setStatus(res))
+      .then((res) => {
+        setStatus(res);
+        setServiceUp(true);
+      })
       .catch(() => {
+        setServiceUp(false);
         // Do not offer the first-run bootstrap when the server state is unknown.
         setStatus({
           environment: 'Produção',
@@ -74,7 +68,7 @@ export const AuthScreen: React.FC<{
     setError('');
     setInfo('');
     if (!email.trim() || !password) {
-      setError('Introduza o email institucional e a palavra-passe.');
+      setError('Indique o seu email e a palavra-passe.');
       return;
     }
     setLoading(true);
@@ -137,7 +131,7 @@ export const AuthScreen: React.FC<{
     setError('');
     setInfo('');
     if (!email.trim() || !email.includes('@')) {
-      setError('Introduza um email institucional válido.');
+      setError('Indique um email válido.');
       return;
     }
     setLoading(true);
@@ -170,298 +164,264 @@ export const AuthScreen: React.FC<{
     }
   };
 
+  const inputCls =
+    'w-full h-12 pl-11 pr-3 rounded-xl border border-slate-300 bg-white text-[15px] text-slate-900 placeholder:text-slate-400 transition focus:outline-none focus:border-slate-900 focus:ring-4 focus:ring-amber-400/30';
+  const plainInputCls =
+    'w-full h-12 px-3.5 rounded-xl border border-slate-300 bg-white text-[15px] text-slate-900 transition focus:outline-none focus:border-slate-900 focus:ring-4 focus:ring-amber-400/30';
+  const primaryBtn =
+    'h-12 rounded-xl bg-slate-900 text-white text-[15px] font-semibold transition hover:bg-slate-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-400/50 disabled:opacity-50';
+  const secondaryBtn =
+    'h-12 px-5 rounded-xl border border-slate-300 text-[15px] font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-slate-300';
+
+  const titles = {
+    login: { title: 'Entrar', sub: 'Use o email e a palavra-passe da sua conta BRAVE.' },
+    recover: { title: 'Recuperar palavra-passe', sub: 'Indique o seu email. Se a conta existir, a equipa de TI recebe o pedido de reposição.' },
+    bootstrap: { title: 'Configurar o administrador', sub: 'Primeira utilização: defina a palavra-passe da conta de administração.' },
+  }[mode];
+
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col lg:flex-row">
-      {/* Left Column: Institutional Identity (Slate 900 + Amber 400/500) */}
-      <div className="lg:w-[54%] bg-slate-900 text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
-        <div
-          className="pointer-events-none absolute -right-24 -bottom-24 w-96 h-96 rounded-full bg-amber-500/5 blur-3xl"
-          aria-hidden="true"
-        />
-        <div className="relative z-10 max-w-xl">
-          <div className="flex items-center gap-3.5">
-            <BraveLogo size={48} inverted />
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[0.18em] text-white leading-none">{APP_BRAND}</h1>
-              <p className="text-sm sm:text-base font-medium text-amber-400 mt-1.5">{APP_TAGLINE}</p>
-            </div>
+    <div className="min-h-screen bg-white flex flex-col lg:flex-row">
+      {/* Brand side: what the platform does, shown as the path every request follows */}
+      <section className="relative lg:w-[56%] bg-slate-900 text-white overflow-hidden flex flex-col px-7 py-8 sm:px-12 sm:py-10 lg:px-16 lg:py-12">
+        <svg className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.07]" aria-hidden="true">
+          <defs>
+            <pattern id="auth-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+              <path d="M32 0H0V32" fill="none" stroke="white" strokeWidth="1" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#auth-grid)" />
+        </svg>
+
+        <header className="relative flex items-center gap-3">
+          <BraveLogo size={44} inverted />
+          <div className="leading-tight">
+            <p className="font-display text-xl font-extrabold tracking-[0.2em]">{APP_BRAND}</p>
+            <p className="text-sm text-amber-400">{APP_TAGLINE}</p>
           </div>
+        </header>
 
-          <div className="mt-6 inline-flex items-center gap-2 px-3 py-1 rounded-md bg-slate-800 border border-slate-700 text-xs font-medium text-amber-300">
-            <Lock className="w-3.5 h-3.5" />
-            <span>Acesso Corporativo Restrito · Utilizadores Autorizados</span>
-          </div>
-
-          <h2 className="mt-8 text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight [text-wrap:balance]">
-            Centro Integrado de Gestão Operacional e Governação de TI
-          </h2>
-
-          <p className="mt-4 text-slate-300 text-base leading-relaxed">
-            Plataforma unificada de suporte técnico, Helpdesk, incidentes, problemas,
-            mudanças, activos tecnológicos, contratos, níveis de serviço e conformidade
-            alinhada com ITIL 4, COBIT e ISO/IEC 20000.
+        <div className="relative flex-1 flex flex-col justify-center pt-8 pb-2 sm:py-10 lg:py-0 max-w-2xl">
+          <h1 className="font-display text-[2.15rem] sm:text-5xl lg:text-[3.4rem] font-extrabold leading-[1.05] tracking-tight [text-wrap:balance]">
+            Cada pedido, incidente e mudança num só lugar.
+          </h1>
+          <p className="mt-5 max-w-xl text-base sm:text-lg leading-relaxed text-slate-300">
+            A central de serviços de TI da BRAVE: suporte, activos, contratos, risco e conformidade, com prazos e responsáveis sempre à vista.
           </p>
 
-          <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5">
-              <div className="flex items-center gap-2.5 text-amber-400 font-semibold text-sm">
-                <Shield className="w-4 h-4 shrink-0" />
-                <span>Governação de TI & ITIL 4</span>
-              </div>
-              <p className="mt-2 text-xs text-slate-300 leading-relaxed">
-                Rastreabilidade integral de tickets, aprovações CAB, SLAs contratuais e
-                cadeia de dependências CMDB com auditoria contínua.
-              </p>
-            </div>
+          <ServiceFlow />
 
-            <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-5">
-              <div className="flex items-center gap-2.5 text-amber-400 font-semibold text-sm">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>Segurança & Protecção de Dados</span>
-              </div>
-              <p className="mt-2 text-xs text-slate-300 leading-relaxed">
-                Controlo de acesso baseado em funções (RBAC), autenticação multifactor
-                (MFA), bloqueio contra tentativas indevidas e trilha imutável.
-              </p>
-            </div>
-          </div>
+          <ul className="mt-2 hidden sm:grid grid-cols-3 gap-6 max-w-xl text-sm text-slate-300">
+            <li className="flex gap-2.5">
+              <Clock3 className="w-5 h-5 shrink-0 text-amber-400" aria-hidden="true" />
+              <span>Prazos de SLA acompanhados em tempo real</span>
+            </li>
+            <li className="flex gap-2.5">
+              <ShieldCheck className="w-5 h-5 shrink-0 text-amber-400" aria-hidden="true" />
+              <span>Acesso por perfil e verificação em dois passos</span>
+            </li>
+            <li className="flex gap-2.5">
+              <FileClock className="w-5 h-5 shrink-0 text-amber-400" aria-hidden="true" />
+              <span>Cada acção fica registada para auditoria</span>
+            </li>
+          </ul>
         </div>
 
-        <div className="relative z-10 mt-10 pt-6 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
-          <div className="flex items-center gap-2">
-            <Server className="w-4 h-4 text-emerald-400" />
-            <span>
-              Estado dos Serviços: <strong className="text-emerald-300">Operacional</strong> ·
-              Base PostgreSQL Cloud SQL
-            </span>
-          </div>
-          <span className="font-mono text-slate-400">
-            Ambiente: {status?.environment || 'A verificar...'}
-          </span>
-        </div>
-      </div>
-
-      {/* Right Column: Corporate Authentication */}
-      <div className="lg:w-[46%] p-6 sm:p-10 lg:p-14 flex flex-col justify-center bg-white">
-        <div className="max-w-md w-full mx-auto">
-          <div className="mb-7">
-            <h2 className="text-2xl font-bold text-slate-900">
-              {mode === 'login'
-                ? 'Iniciar Sessão Corporativa'
-                : mode === 'bootstrap'
-                ? 'Configuração Inicial de Administrador'
-                : 'Recuperação de Palavra-Passe'}
-            </h2>
-            <p className="text-sm text-slate-600 mt-1">
-              {mode === 'login'
-                ? `Autentique-se com a sua conta institucional ${APP_NAME}.`
-                : mode === 'bootstrap'
-                ? 'Defina a palavra-passe local inicial para a conta de administração.'
-                : 'Solicite o restabelecimento seguro das suas credenciais de acesso.'}
-            </p>
-          </div>
-
-          {error && (
-            <div className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-sm text-red-800">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-              <span>{error}</span>
-            </div>
+        <footer className="relative hidden lg:flex items-center gap-2 text-sm text-slate-400">
+          <span
+            className={`inline-block w-2 h-2 rounded-full ${serviceUp === false ? 'bg-red-400' : serviceUp ? 'bg-emerald-400' : 'bg-slate-500'}`}
+            aria-hidden="true"
+          />
+          {serviceUp === false ? 'Serviço indisponível de momento' : serviceUp ? 'Todos os serviços operacionais' : 'A verificar o estado dos serviços'}
+          {status && status.environment !== 'Produção' && (
+            <span className="ml-3 px-2 py-0.5 rounded-md bg-amber-400/15 text-amber-300 text-xs font-semibold">Ambiente de {status.environment.toLowerCase()}</span>
           )}
+        </footer>
+      </section>
 
-          {info && (
-            <div className="mb-5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5 text-sm text-emerald-800">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
-              <span>{info}</span>
-            </div>
-          )}
+      {/* Sign-in side */}
+      <main className="lg:w-[44%] flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-16 bg-white">
+        <div className="w-full max-w-[400px] mx-auto">
+          <h2 className="font-display text-3xl font-bold tracking-tight text-slate-900">{titles.title}</h2>
+          <p className="mt-2 text-[15px] text-slate-600 leading-relaxed">{titles.sub}</p>
+
+          <div aria-live="polite">
+            {error && (
+              <div className="mt-6 p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-sm text-red-800">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+            {info && (
+              <div className="mt-6 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5 text-sm text-emerald-800">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" aria-hidden="true" />
+                <span>{info}</span>
+              </div>
+            )}
+          </div>
 
           {mode === 'login' && (
             <>
-              <form onSubmit={handlePasswordLogin} className="space-y-4">
+              <form onSubmit={handlePasswordLogin} className="mt-8 space-y-5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Email Institucional
-                  </label>
+                  <label htmlFor="auth-email" className="block text-sm font-semibold text-slate-800 mb-2">Email</label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Mail className="w-[18px] h-[18px] text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" aria-hidden="true" />
                     <input
+                      id="auth-email"
                       type="email"
+                      autoComplete="username"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="nome.apelido@brave.co.ao"
                       required
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-slate-900 focus:outline-none text-sm text-slate-900"
+                      className={inputCls}
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Palavra-Passe
-                  </label>
+                  <div className="flex items-baseline justify-between mb-2">
+                    <label htmlFor="auth-password" className="block text-sm font-semibold text-slate-800">Palavra-passe</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setInfo('');
+                        setMode('recover');
+                      }}
+                      className="text-sm font-medium text-slate-600 hover:text-slate-900 underline-offset-4 hover:underline focus:outline-none focus-visible:underline"
+                    >
+                      Esqueceu-se?
+                    </button>
+                  </div>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Lock className="w-[18px] h-[18px] text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" aria-hidden="true" />
                     <input
+                      id="auth-password"
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
                       required
-                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-slate-900 focus:outline-none text-sm text-slate-900"
+                      className={`${inputCls} pr-12`}
                     />
                     <button
                       type="button"
-                      onClick={() => setShowPassword((s) => !s)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-400 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                       aria-label={showPassword ? 'Ocultar palavra-passe' : 'Mostrar palavra-passe'}
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {showPassword ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
                     </button>
                   </div>
                 </div>
 
                 {mfaRequired && (
-                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
-                    <label className="block text-xs font-semibold text-amber-900 mb-1.5">
-                      Código MFA (6 dígitos)
-                    </label>
+                  <div>
+                    <label htmlFor="auth-mfa" className="block text-sm font-semibold text-slate-800 mb-2">Código de verificação</label>
                     <input
+                      id="auth-mfa"
                       type="text"
                       inputMode="numeric"
+                      autoComplete="one-time-code"
+                      autoFocus
                       maxLength={6}
                       value={mfaCode}
-                      onChange={(e) => setMfaCode(e.target.value)}
+                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
                       placeholder="000000"
-                      className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white font-mono text-center tracking-widest text-base text-slate-900 focus:outline-none"
+                      className={`${plainInputCls} font-mono text-center text-xl tracking-[0.5em]`}
                     />
+                    <p className="mt-2 text-sm text-slate-500">Abra a aplicação de autenticação e introduza os 6 dígitos.</p>
                   </div>
                 )}
 
-                <div className="flex items-center justify-between text-xs">
-                  <label className="inline-flex items-center gap-2 text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={remember}
-                      onChange={(e) => setRemember(e.target.checked)}
-                      className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-                    />
-                    <span>Lembrar sessão (72h)</span>
-                  </label>
+                <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-amber-400"
+                  />
+                  Manter sessão iniciada durante 3 dias
+                </label>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError('');
-                      setInfo('');
-                      setMode('recover');
-                    }}
-                    className="font-medium text-slate-700 hover:text-slate-900 underline underline-offset-2"
-                  >
-                    Recuperar palavra-passe
-                  </button>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-colors disabled:opacity-50"
-                >
-                  {loading ? 'A validar...' : mfaRequired ? 'Confirmar MFA e Entrar' : 'Aceder à Plataforma'}
+                <button type="submit" disabled={loading} className={`w-full ${primaryBtn}`}>
+                  {loading ? 'A entrar…' : mfaRequired ? 'Confirmar código' : 'Entrar'}
                 </button>
               </form>
 
               {status && !status.hasPasswordConfigured && (
-                <div className="mt-4 pt-4 border-t border-slate-200 text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('bootstrap');
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 hover:text-amber-800"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Primeira execução: definir palavra-passe inicial do Administrador</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setMode('bootstrap')}
+                  className="mt-6 w-full inline-flex items-center justify-center gap-2 text-sm font-semibold text-amber-800 hover:text-amber-900"
+                >
+                  <KeyRound className="w-4 h-4" aria-hidden="true" />
+                  Primeira utilização: configurar o administrador
+                </button>
               )}
             </>
           )}
 
           {mode === 'bootstrap' && (
-            <form onSubmit={handleBootstrapAdmin} className="space-y-4">
+            <form onSubmit={handleBootstrapAdmin} className="mt-8 space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Email do Administrador Principal
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm"
-                />
+                <label htmlFor="boot-email" className="block text-sm font-semibold text-slate-800 mb-2">Email do administrador</label>
+                <input id="boot-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className={plainInputCls} />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Definir Palavra-Passe (mín. 10 caracteres, 3 tipos de carácter)
-                </label>
+                <label htmlFor="boot-pass" className="block text-sm font-semibold text-slate-800 mb-2">Palavra-passe</label>
                 <input
+                  id="boot-pass"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   minLength={10}
                   autoComplete="new-password"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm"
+                  className={plainInputCls}
                 />
+                <p className="mt-2 text-sm text-slate-500">Pelo menos 10 caracteres, com letras, números ou símbolos.</p>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Código de Instalação (BOOTSTRAP_TOKEN do servidor)
-                </label>
+                <label htmlFor="boot-token" className="block text-sm font-semibold text-slate-800 mb-2">Código de instalação</label>
                 <input
+                  id="boot-token"
                   type="password"
                   value={setupToken}
                   onChange={(e) => setSetupToken(e.target.value)}
                   autoComplete="off"
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono"
+                  className={`${plainInputCls} font-mono`}
                 />
+                <p className="mt-2 text-sm text-slate-500">Fornecido pela equipa que instalou a plataforma.</p>
               </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMode('login')}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Voltar
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
-                >
-                  {loading ? 'A guardar...' : 'Activar Conta e Entrar'}
+              <div className="flex gap-3">
+                <button type="button" onClick={() => setMode('login')} className={secondaryBtn}>Voltar</button>
+                <button type="submit" disabled={loading} className={`flex-1 ${primaryBtn}`}>
+                  {loading ? 'A guardar…' : 'Activar e entrar'}
                 </button>
               </div>
             </form>
           )}
 
           {mode === 'recover' && (
-            <form onSubmit={handleRecoverPassword} className="space-y-4">
+            <form onSubmit={handleRecoverPassword} className="mt-8 space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Email Institucional
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nome.apelido@brave.co.ao"
-                  required
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm"
-                />
+                <label htmlFor="rec-email" className="block text-sm font-semibold text-slate-800 mb-2">Email</label>
+                <div className="relative">
+                  <Mail className="w-[18px] h-[18px] text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                  <input
+                    id="rec-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nome.apelido@brave.co.ao"
+                    required
+                    className={inputCls}
+                  />
+                </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -469,53 +429,77 @@ export const AuthScreen: React.FC<{
                     setInfo('');
                     setMode('login');
                   }}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className={secondaryBtn}
                 >
                   Voltar
                 </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold"
-                >
-                  {loading ? 'A enviar...' : 'Solicitar Recuperação'}
+                <button type="submit" disabled={loading} className={`flex-1 ${primaryBtn}`}>
+                  {loading ? 'A enviar…' : 'Pedir reposição'}
                 </button>
               </div>
             </form>
           )}
 
-          {/* Demo profile quick-switcher: strictly rendered ONLY in Development environment */}
+          {/* Demo profiles: only rendered when the server allows them (never in production) */}
           {status?.demoProfilesAllowed && status.demoProfiles.length > 0 && mode === 'login' && (
-            <div className="mt-7 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="flex items-center justify-between mb-2.5">
-                <span className="text-xs font-bold text-slate-800">
-                  Ambiente de Desenvolvimento · Perfis RBAC de Teste
-                </span>
-                <span className="text-[11px] font-mono text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
-                  DEV ONLY
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mb-3">
-                Desactivado automaticamente em Produção. Seleccione um perfil para validar permissões e fluxos:
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
+            <details className="mt-8 rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-sm">
+              <summary className="cursor-pointer font-semibold text-amber-900">Perfis de teste (ambiente de desenvolvimento)</summary>
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1">
                 {status.demoProfiles.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     disabled={loading}
                     onClick={() => handleDemoProfileLogin(p.id)}
-                    className="text-left px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-amber-400 hover:bg-amber-50/40 transition-colors"
+                    className="text-left px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-amber-400"
                   >
-                    <p className="text-xs font-semibold text-slate-900 truncate">{p.fullName}</p>
-                    <p className="text-[11px] text-slate-500 truncate">{p.roleName}</p>
+                    <span className="block text-xs font-semibold text-slate-900 truncate">{p.fullName}</span>
+                    <span className="block text-[11px] text-slate-500 truncate">{p.roleName}</span>
                   </button>
                 ))}
               </div>
-            </div>
+            </details>
           )}
+
+          <p className="mt-10 flex items-start gap-2 text-[13px] leading-relaxed text-slate-500">
+            <Lock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            Acesso reservado a colaboradores e parceiros autorizados. As sessões e acções são registadas.
+          </p>
         </div>
-      </div>
+      </main>
     </div>
+  );
+};
+
+/**
+ * The path every request follows, drawn as a line with four stages and one
+ * amber pulse travelling along it (static when the user prefers reduced motion).
+ */
+const ServiceFlow: React.FC = () => {
+  const stages = [
+    { x: 40, label: 'Pedido' },
+    { x: 220, label: 'Triagem' },
+    { x: 400, label: 'Resolução' },
+    { x: 580, label: 'Encerrado' },
+  ];
+  return (
+    <figure className="hidden sm:block my-10 max-w-xl" aria-label="Pedido, triagem, resolução e encerramento">
+      <svg viewBox="0 0 620 96" className="w-full h-auto" role="img" aria-hidden="true">
+        <line x1="40" y1="36" x2="580" y2="36" stroke="#334155" strokeWidth="2" />
+        <line x1="40" y1="36" x2="580" y2="36" stroke="#fbbf24" strokeWidth="2" strokeDasharray="540" className="auth-flow-line" />
+        {stages.map((s, i) => (
+          <g key={s.label}>
+            <circle cx={s.x} cy="36" r="13" fill="#0f172a" stroke={i === stages.length - 1 ? '#34d399' : '#fbbf24'} strokeWidth="2" />
+            <circle cx={s.x} cy="36" r="4.5" fill={i === stages.length - 1 ? '#34d399' : '#fbbf24'} />
+            <text x={s.x} y="82" textAnchor="middle" fill="#cbd5e1" fontSize="15" fontFamily="Public Sans, system-ui, sans-serif">
+              {s.label}
+            </text>
+          </g>
+        ))}
+        <circle r="6" fill="#fde68a" className="auth-flow-pulse">
+          <animateMotion dur="5s" repeatCount="indefinite" path="M40 36 H580" />
+        </circle>
+      </svg>
+    </figure>
   );
 };
