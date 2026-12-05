@@ -280,7 +280,7 @@ export const AuthScreen: React.FC<{
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="nome.apelido@braveseguros.co.ao"
+                      placeholder="nome.apelido@brave.co.ao"
                       required
                       className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-slate-900 focus:outline-none text-sm text-slate-900"
                     />
@@ -448,7 +448,7 @@ export const AuthScreen: React.FC<{
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nome.apelido@braveseguros.co.ao"
+                  placeholder="nome.apelido@brave.co.ao"
                   required
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm"
                 />

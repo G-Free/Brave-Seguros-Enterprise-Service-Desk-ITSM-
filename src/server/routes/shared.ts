@@ -211,10 +211,10 @@ export const DEFAULT_EMAIL_CONFIG = {
   smtpHost: 'smtp.office365.com',
   smtpPort: 587,
   smtpEncryption: 'STARTTLS',
-  smtpUser: 'servicedesk@braveseguros.co.ao',
+  smtpUser: 'servicedesk@brave.co.ao',
   smtpPassword: '',
   senderName: APP_NAME,
-  senderEmail: 'servicedesk@braveseguros.co.ao',
+  senderEmail: 'servicedesk@brave.co.ao',
   notifyOnCreate: true,
   notifyOnForward: true,
   notifyOnApprove: true,
@@ -222,7 +222,7 @@ export const DEFAULT_EMAIL_CONFIG = {
   inboundProtocol: 'IMAP + Webhook',
   inboundHost: 'outlook.office365.com',
   inboundPort: 993,
-  inboundMailbox: 'suporte@braveseguros.co.ao',
+  inboundMailbox: 'suporte@brave.co.ao',
   inboundMailSecret: '',
   allowedSenderDomains: '',
   defaultDepartmentId: '',
@@ -256,7 +256,7 @@ export async function verifyInboundCallerOrSecret(
 ): Promise<{ authorized: boolean; actorEmail: string; actorRole: string; actorId: number | null }> {
   const denied = { authorized: false, actorEmail: '', actorRole: '', actorId: null };
   if (expectedStoredSecret && providedSecretHeader && timingSafeSecretEqual(providedSecretHeader, expectedStoredSecret)) {
-    return { authorized: true, actorEmail: 'gateway-externo@braveseguros.co.ao', actorRole: 'Integração Externa', actorId: null };
+    return { authorized: true, actorEmail: 'gateway-externo@brave.co.ao', actorRole: 'Integração Externa', actorId: null };
   }
   // Admin-simulated calls: must be an ACTIVE directory user with integration rights.
   const authHeader = req.headers.authorization;

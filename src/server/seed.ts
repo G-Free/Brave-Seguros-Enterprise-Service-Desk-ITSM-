@@ -480,7 +480,7 @@ async function runSeed(): Promise<void> {
       },
       {
         uid: 'seed-sofia-mendes',
-        email: 'sofia.mendes@braveseguros.co.ao',
+        email: 'sofia.mendes@brave.co.ao',
         fullName: 'Eng.ª Sofia Mendes',
         roleId: roleByCode['sd_manager'].id,
         departmentId: depTi.id,
@@ -493,7 +493,7 @@ async function runSeed(): Promise<void> {
       },
       {
         uid: 'seed-mateus-silva',
-        email: 'mateus.silva@braveseguros.co.ao',
+        email: 'mateus.silva@brave.co.ao',
         fullName: 'Mateus Silva',
         roleId: roleByCode['tech_n1'].id,
         departmentId: depTi.id,
@@ -505,7 +505,7 @@ async function runSeed(): Promise<void> {
       },
       {
         uid: 'seed-rui-domingos',
-        email: 'rui.domingos@braveseguros.co.ao',
+        email: 'rui.domingos@brave.co.ao',
         fullName: 'Rui Domingos',
         roleId: roleByCode['infra_manager'].id,
         departmentId: depTi.id,
@@ -517,7 +517,7 @@ async function runSeed(): Promise<void> {
       },
       {
         uid: 'seed-ines-carvalho',
-        email: 'ines.carvalho@braveseguros.co.ao',
+        email: 'ines.carvalho@brave.co.ao',
         fullName: 'Inês Carvalho',
         roleId: roleByCode['sec_manager'].id,
         departmentId: depGrc.id,
@@ -530,7 +530,7 @@ async function runSeed(): Promise<void> {
       },
       {
         uid: 'seed-helena-mateus',
-        email: 'helena.mateus@braveseguros.co.ao',
+        email: 'helena.mateus@brave.co.ao',
         fullName: 'Helena Mateus',
         roleId: roleByCode['dept_manager'].id,
         departmentId: depSin.id,
@@ -541,7 +541,7 @@ async function runSeed(): Promise<void> {
       },
       {
         uid: 'seed-joana-tavares',
-        email: 'joana.tavares@braveseguros.co.ao',
+        email: 'joana.tavares@brave.co.ao',
         fullName: 'Joana Tavares',
         roleId: roleByCode['fin_manager'].id,
         departmentId: depFin.id,
@@ -552,7 +552,7 @@ async function runSeed(): Promise<void> {
       },
       {
         uid: 'seed-beatriz-cardoso',
-        email: 'beatriz.cardoso@braveseguros.co.ao',
+        email: 'beatriz.cardoso@brave.co.ao',
         fullName: 'Beatriz Cardoso',
         roleId: roleByCode['auditor'].id,
         departmentId: depGrc.id,
@@ -563,7 +563,7 @@ async function runSeed(): Promise<void> {
       },
       {
         uid: 'seed-paulo-ferreira',
-        email: 'paulo.ferreira@braveseguros.co.ao',
+        email: 'paulo.ferreira@brave.co.ao',
         fullName: 'Paulo Ferreira',
         roleId: roleByCode['employee'].id,
         departmentId: depRh.id,
@@ -2147,10 +2147,10 @@ async function runSeed(): Promise<void> {
       code: 'INT-ENTRA',
       name: 'Microsoft Entra ID / Azure AD',
       integrationType: 'Entra ID',
-      endpointUrl: 'https://login.microsoftonline.com/braveseguros.co.ao/v2.0',
+      endpointUrl: 'https://login.microsoftonline.com/brave.co.ao/v2.0',
       authMode: 'OIDC / OAuth 2.0',
       status: 'Activo',
-      configJson: { tenant: 'braveseguros.co.ao', syncInterval: '15 min' },
+      configJson: { tenant: 'brave.co.ao', syncInterval: '15 min' },
       lastSyncAt: new Date(),
     },
     {
@@ -2160,7 +2160,7 @@ async function runSeed(): Promise<void> {
       endpointUrl: 'smtp.office365.com:587',
       authMode: 'TLS + OAuth',
       status: 'Activo',
-      configJson: { sender: 'servicedesk@braveseguros.co.ao' },
+      configJson: { sender: 'servicedesk@brave.co.ao' },
       lastSyncAt: new Date(),
     },
     {
@@ -2176,7 +2176,7 @@ async function runSeed(): Promise<void> {
       code: 'INT-MON',
       name: 'Prometheus & Zabbix Monitorização API',
       integrationType: 'Monitorização',
-      endpointUrl: 'https://mon.internal.braveseguros.co.ao/api/v1',
+      endpointUrl: 'https://mon.internal.brave.co.ao/api/v1',
       authMode: 'Bearer Token',
       status: 'Activo',
       configJson: { pollSeconds: '60' },

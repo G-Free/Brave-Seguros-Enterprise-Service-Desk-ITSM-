@@ -106,7 +106,7 @@ async function firstLogin(email, temp, personal) {
   return l.json.token;
 }
 const stamp = Date.now();
-const empEmail = `colab.${stamp}@braveseguros.co.ao`;
+const empEmail = `colab.${stamp}@brave.co.ao`;
 const weak = await api('/api/users', { method: 'POST', token: admin, body: { email: `w${stamp}@b.ao`, fullName: 'W', roleId: role('employee').id, initialPassword: '12345678' } });
 check('política de palavra-passe aplicada', weak.status === 400);
 const empC = await api('/api/users', { method: 'POST', token: admin, body: { email: empEmail, fullName: 'Colaborador Teste', roleId: role('employee').id, initialPassword: tempPwd } });
@@ -121,7 +121,7 @@ check('login colaborador', Boolean(emp));
 
 const mgrRole = lk.json.roles.find((r) => r.code !== 'super_admin' && r.permissionsJson?.['user-access']?.includes('edit') && !r.permissionsJson?.['*']);
 if (mgrRole) {
-  const mgrEmail = `mgr.${stamp}@braveseguros.co.ao`;
+  const mgrEmail = `mgr.${stamp}@brave.co.ao`;
   await api('/api/users', { method: 'POST', token: admin, body: { email: mgrEmail, fullName: 'Gestor IAM', roleId: mgrRole.id, initialPassword: tempPwd } });
   const mgr = await firstLogin(mgrEmail, tempPwd, empPwd);
   const esc = await api(`/api/users/${empC.json.id}`, { method: 'PATCH', token: mgr, body: { roleId: role('super_admin').id } });
@@ -195,8 +195,8 @@ console.log('[Validação Zod, paginação, numeração, cabeçalhos]');
 const adm2 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
 check('tipo inválido rejeitado (title objecto) → 400', (await api('/api/tickets', { method: 'POST', token: adm2, body: { title: { $ne: 1 }, description: 'x', category: 'y' } })).status === 400);
 check('email inválido rejeitado → 400', (await api('/api/users', { method: 'POST', token: adm2, body: { email: 'nao-email', fullName: 'X Y', roleId: 1 } })).status === 400);
-const ml = await api('/api/users', { method: 'POST', token: adm2, body: { email: `mass.${stamp}@braveseguros.co.ao`, fullName: 'Mass Assign', roleId: role('employee').id, tokenVersion: 99, passwordHash: 'x', status: 'Activo' } });
-const mlLogin = await api('/api/auth/login', { method: 'POST', body: { email: `mass.${stamp}@braveseguros.co.ao`, password: 'x' } });
+const ml = await api('/api/users', { method: 'POST', token: adm2, body: { email: `mass.${stamp}@brave.co.ao`, fullName: 'Mass Assign', roleId: role('employee').id, tokenVersion: 99, passwordHash: 'x', status: 'Activo' } });
+const mlLogin = await api('/api/auth/login', { method: 'POST', body: { email: `mass.${stamp}@brave.co.ao`, password: 'x' } });
 check('mass-assignment ignorado (passwordHash/tokenVersion injectados sem efeito)', ml.status === 201 && !('passwordHash' in ml.json) && ml.json?.mustChangePassword === true && mlLogin.status === 401);
 const pg = await api('/api/tickets?limit=2&offset=0', { token: adm2 });
 check('paginação limit=2 + X-Total-Count', Array.isArray(pg.json) && pg.json.length === 2 && Number(pg.headers.get('x-total-count')) > 2);
@@ -215,7 +215,7 @@ check('rate limit partilhado por conta (11.º pedido → 429)', last.status === 
 
 console.log('[Módulo Utilizadores & Acessos]');
 const adm3 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
-const u1Email = `novo.${stamp}@braveseguros.co.ao`;
+const u1Email = `novo.${stamp}@brave.co.ao`;
 const u1 = await api('/api/users', { method: 'POST', token: adm3, body: { email: u1Email, fullName: 'Novo Colaborador', roleId: role('employee').id } });
 check('criação sem palavra-passe gera temporária forte', u1.status === 201 && /^Bs.{14}$/.test(u1.json?.temporaryPassword || '') && u1.json?.mustChangePassword === true);
 check('email duplicado → 409', (await api('/api/users', { method: 'POST', token: adm3, body: { email: u1Email, fullName: 'Dup', roleId: role('employee').id } })).status === 409);
@@ -270,10 +270,10 @@ check('descarregar documento íntegro (download forçado, sandbox, nosniff)', dl
 check('tipo não permitido (.exe) rejeitado', (await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, adm4, 'virus.exe', Buffer.from('MZ\x90\x00'))).status === 400);
 check('extensão falsa (.pdf com conteúdo HTML) rejeitada', (await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, adm4, 'falso.pdf', Buffer.from('<script>alert(1)</script>'))).status === 400);
 check('ficheiro acima de 4 MB rejeitado', (await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, adm4, 'grande.pdf', Buffer.concat([pdf, Buffer.alloc(4 * 1024 * 1024 + 10)]))).status >= 400);
-const eml = Buffer.from('From: Cliente <cliente@exemplo.ao>\r\nTo: suporte@braveseguros.co.ao\r\nSubject: Comprovativo de pagamento\r\nDate: Fri, 04 Dec 2026 10:00:00 +0100\r\nMessage-ID: <c1@exemplo.ao>\r\n\r\nSegue o comprovativo.\r\n');
+const eml = Buffer.from('From: Cliente <cliente@exemplo.ao>\r\nTo: suporte@brave.co.ao\r\nSubject: Comprovativo de pagamento\r\nDate: Fri, 04 Dec 2026 10:00:00 +0100\r\nMessage-ID: <c1@exemplo.ao>\r\n\r\nSegue o comprovativo.\r\n');
 const upE = await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}&category=${encodeURIComponent('Comprovativo de email')}`, adm4, 'comprovativo.eml', eml);
 check('anexar email como comprovativo (.eml) com metadados', upE.status === 201 && /Assunto: Comprovativo de pagamento/.test(upE.json?.description || ''), JSON.stringify(upE.json));
-const colabEmail2 = `docs.${stamp}@braveseguros.co.ao`;
+const colabEmail2 = `docs.${stamp}@brave.co.ao`;
 const cu = await api('/api/users', { method: 'POST', token: adm4, body: { email: colabEmail2, fullName: 'Colab Docs', roleId: role('employee').id, initialPassword: tempPwd } });
 const colabTok = await firstLogin(colabEmail2, tempPwd, empPwd);
 check('colaborador não vê documentos de ticket alheio', (await api(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, { token: colabTok })).status === 404);
@@ -292,18 +292,18 @@ check('tipo de registo inválido → 400', (await api('/api/attachments?entityTy
 
 console.log('[Incidentes por email com resposta automática]');
 const cfgPatch = await api('/api/integrations-hub/email', { method: 'PATCH', token: adm4, body: {
-  inboundEnabled: true, autoReplyEnabled: true, emailTicketType: 'Incidente', allowedSenderDomains: 'braveseguros.co.ao, exemplo.ao',
-  smtpEnabled: Boolean(SMTP_PORT), smtpHost: '127.0.0.1', smtpPort: SMTP_PORT || 2525, smtpEncryption: 'NENHUMA', smtpUser: '', senderEmail: 'servicedesk@braveseguros.co.ao', inboundMailbox: 'suporte@braveseguros.co.ao',
+  inboundEnabled: true, autoReplyEnabled: true, emailTicketType: 'Incidente', allowedSenderDomains: 'brave.co.ao, exemplo.ao',
+  smtpEnabled: Boolean(SMTP_PORT), smtpHost: '127.0.0.1', smtpPort: SMTP_PORT || 2525, smtpEncryption: 'NENHUMA', smtpUser: '', senderEmail: 'servicedesk@brave.co.ao', inboundMailbox: 'suporte@brave.co.ao',
 } });
 const mailKey = cfgPatch.json?.generatedMailSecret;
 check('configurar recepção de email', cfgPatch.status === 200 && Boolean(mailKey), JSON.stringify(cfgPatch.json).slice(0, 200));
 const mime = (from, subject, msgId, extraHeaders = '', body = 'A impressora do piso 2 não imprime.', attach = '') => Buffer.from(
-  `From: Utilizador <${from}>\r\nTo: suporte@braveseguros.co.ao\r\nSubject: ${subject}\r\nMessage-ID: ${msgId}\r\nDate: ${new Date().toUTCString()}\r\nMIME-Version: 1.0\r\n${extraHeaders}` +
+  `From: Utilizador <${from}>\r\nTo: suporte@brave.co.ao\r\nSubject: ${subject}\r\nMessage-ID: ${msgId}\r\nDate: ${new Date().toUTCString()}\r\nMIME-Version: 1.0\r\n${extraHeaders}` +
   (attach ? `Content-Type: multipart/mixed; boundary="b1"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n${attach}--b1--\r\n` : `Content-Type: text/plain; charset=utf-8\r\n\r\n${body}\r\n`)).toString('base64');
 const inbound = (raw, key = mailKey) => api('/api/integrations/inbound-email', { method: 'POST', headers: { 'X-MailGateway-Key': key || '' }, body: { rawMime: raw } });
 check('webhook de email sem chave → 401', (await inbound(mime(colabEmail2, 'x', `<k${stamp}@x>`), 'errada')).status === 401);
 const pdfPart = `--b1\r\nContent-Type: application/pdf; name="relatorio.pdf"\r\nContent-Disposition: attachment; filename="relatorio.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n${pdf.toString('base64')}\r\n--b1\r\nContent-Type: application/octet-stream; name="setup.exe"\r\nContent-Disposition: attachment; filename="setup.exe"\r\nContent-Transfer-Encoding: base64\r\n\r\nTVqQAAMAAAAEAAAA\r\n`;
-const m1 = await inbound(mime(colabEmail2, 'Impressora avariada', `<m1.${stamp}@braveseguros.co.ao>`, '', 'A impressora do piso 2 não imprime.', pdfPart));
+const m1 = await inbound(mime(colabEmail2, 'Impressora avariada', `<m1.${stamp}@brave.co.ao>`, '', 'A impressora do piso 2 não imprime.', pdfPart));
 check('email abre incidente', m1.status === 201 && m1.json?.action === 'created' && /^TKT-/.test(m1.json?.ticketNumber || ''), JSON.stringify(m1.json));
 check('anexos do email guardados no ticket (exe bloqueado)', m1.json?.attachmentsStored === 2 && m1.json?.attachmentsSkipped?.some((x) => x.startsWith('setup.exe')));
 const tk = (await api(`/api/tickets/${m1.json.ticketId}/dossier`, { token: adm4 })).json?.ticket;
@@ -312,10 +312,10 @@ if (SMTP_PORT) {
   const got = await waitFor(() => sentMail.some((m) => (m.subject || '').includes(m1.json.ticketNumber)));
   const reply = sentMail.find((m) => (m.subject || '').includes(m1.json.ticketNumber));
   check('resposta automática enviada com nº do ticket', got && m1.json.autoReplied === true && reply?.to?.text?.includes(colabEmail2));
-  check('resposta automática marcada (Auto-Submitted, In-Reply-To)', reply?.headers?.get('auto-submitted') === 'auto-replied' && reply?.inReplyTo === `<m1.${stamp}@braveseguros.co.ao>`);
+  check('resposta automática marcada (Auto-Submitted, In-Reply-To)', reply?.headers?.get('auto-submitted') === 'auto-replied' && reply?.inReplyTo === `<m1.${stamp}@brave.co.ao>`);
 }
-check('email repetido (mesmo Message-ID) não duplica', (await inbound(mime(colabEmail2, 'Impressora avariada', `<m1.${stamp}@braveseguros.co.ao>`))).json?.action === 'duplicate');
-const m2 = await inbound(mime(colabEmail2, `RE: [${m1.json.ticketNumber}] Recebemos o seu pedido`, `<m2.${stamp}@braveseguros.co.ao>`, '', 'Já experimentei reiniciar.\r\n\r\nEm 5 dez 2026, Service Desk escreveu:\r\n> texto antigo'));
+check('email repetido (mesmo Message-ID) não duplica', (await inbound(mime(colabEmail2, 'Impressora avariada', `<m1.${stamp}@brave.co.ao>`))).json?.action === 'duplicate');
+const m2 = await inbound(mime(colabEmail2, `RE: [${m1.json.ticketNumber}] Recebemos o seu pedido`, `<m2.${stamp}@brave.co.ao>`, '', 'Já experimentei reiniciar.\r\n\r\nEm 5 dez 2026, Service Desk escreveu:\r\n> texto antigo'));
 const dos = (await api(`/api/tickets/${m1.json.ticketId}/dossier`, { token: adm4 })).json;
 check('resposta com [TKT-…] vira comentário (sem histórico citado)', m2.json?.action === 'commented' && dos.comments.some((c) => c.body === 'Já experimentei reiniciar.'));
 const m3 = await inbound(mime(`intruso.${stamp}@exemplo.ao`, `RE: [${m1.json.ticketNumber}] quero ver`, `<m3.${stamp}@exemplo.ao>`));
@@ -325,7 +325,7 @@ const m4 = await inbound(mime(`robot.${stamp}@exemplo.ao`, 'Out of office', `<m4
 check('email automático não recebe resposta (anti-loop)', m4.json?.autoReplied === false && /Auto-Submitted/.test(m4.json?.detail || ''));
 const m5 = await inbound(mime(`alguem@gmail.com`, 'Spam', `<m5.${stamp}@gmail.com>`));
 check('domínio não autorizado rejeitado', m5.status === 422 && m5.json?.action === 'rejected');
-const m6 = await inbound(mime('servicedesk@braveseguros.co.ao', `[${m1.json.ticketNumber}] eco`, `<m6.${stamp}@braveseguros.co.ao>`));
+const m6 = await inbound(mime('servicedesk@brave.co.ao', `[${m1.json.ticketNumber}] eco`, `<m6.${stamp}@brave.co.ao>`));
 check('emails da própria plataforma ignorados (anti-loop)', m6.json?.action === 'rejected');
 if (SMTP_PORT) check('sem respostas automáticas extra', sentMail.length - before <= 1, `+${sentMail.length - before}`);
 const stw = await api('/api/integrations/inbound-email', { method: 'POST', headers: { 'X-MailGateway-Key': mailKey }, body: { fromEmail: colabEmail2, subject: 'Formato estruturado', bodyText: 'Sem MIME', messageId: `<s1.${stamp}@x>`, attachments: [{ fileName: 'evidencia.png', contentBase64: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64') }] } });
