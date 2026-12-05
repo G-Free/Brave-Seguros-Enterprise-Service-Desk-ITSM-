@@ -1,0 +1,47 @@
+BRAVE Enterprise Service Desk (ITSM)
+Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+
+LICENÇA DE SOFTWARE PROPRIETÁRIO
+
+1. Titularidade
+   O presente software, incluindo o código-fonte, o código compilado, a base de
+   dados, os esquemas, a documentação, o desenho das interfaces, os modelos de
+   documentos e todos os materiais associados (o "Software"), é obra de autoria
+   e propriedade exclusiva de Geiger Lucas Contreiras Carlos (o "Titular").
+
+2. Reserva de direitos
+   Todos os direitos não expressamente concedidos por escrito pelo Titular ficam
+   reservados. Nenhuma disposição deste ficheiro, nem o acesso ao repositório,
+   constitui cessão ou transmissão de direitos de autor ou de propriedade
+   intelectual.
+
+3. Utilização autorizada
+   A utilização do Software só é permitida a quem tenha obtido autorização
+   prévia e por escrito do Titular, e apenas nos termos, âmbito e prazo dessa
+   autorização.
+
+4. Proibições
+   Sem autorização prévia e por escrito do Titular, é proibido, total ou
+   parcialmente:
+   a) copiar, reproduzir ou duplicar o Software;
+   b) modificar, adaptar, traduzir ou criar obras derivadas;
+   c) distribuir, publicar, vender, alugar, ceder, sublicenciar ou disponibilizar
+      o Software a terceiros, incluindo como serviço alojado;
+   d) descompilar, desmontar ou aplicar engenharia reversa, salvo nos casos
+      expressamente permitidos por lei;
+   e) remover ou alterar avisos de direitos de autor, marcas ou esta licença.
+
+5. Confidencialidade
+   O código-fonte e a documentação técnica são informação confidencial do
+   Titular e devem ser protegidos com o mesmo cuidado que o destinatário dá à
+   sua própria informação confidencial.
+
+6. Componentes de terceiros
+   O Software utiliza bibliotecas de código aberto, que continuam sujeitas às
+   respectivas licenças. Esta licença não se aplica a esses componentes.
+
+7. Ausência de garantia
+   Salvo acordo escrito em contrário, o Software é fornecido "no estado em que
+   se encontra", sem garantias de qualquer natureza.
+
+Para pedidos de autorização ou licenciamento, contacte o Titular.

@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 import React, { useState } from 'react';
 import {
   CheckCircle2,
@@ -97,8 +105,8 @@ export const DocumentPreviewModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40">
+      <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-4xl w-full h-dvh max-h-dvh flex flex-col overflow-hidden">
         <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-4 no-print">
           <div className="flex items-center gap-3 min-w-0">
             <BraveLogo size={32} inverted />

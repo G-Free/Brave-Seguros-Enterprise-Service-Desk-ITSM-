@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 // Institutional sessions live exclusively in an HttpOnly, SameSite=Strict cookie set by the
 // server: no token is ever readable or stored by JavaScript.
 export async function apiFetch<T = any>(

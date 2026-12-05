@@ -2,6 +2,10 @@
   "name": "brave-seguros-itsm",
   "private": true,
   "version": "0.0.0",
+  "description": "BRAVE Enterprise Service Desk (ITSM) — plataforma de gestão de serviços de TI, activos, risco e conformidade.",
+  "author": "Geiger Lucas Contreiras Carlos",
+  "license": "SEE LICENSE IN LICENSE",
+  "copyright": "Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",

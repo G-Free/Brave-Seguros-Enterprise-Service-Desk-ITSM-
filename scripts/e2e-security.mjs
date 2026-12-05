@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 // End-to-end security & functional checks against a running instance.
 // Usage: BASE_URL=http://localhost:3000 BOOTSTRAP_TOKEN=... ADMIN_EMAIL=... node scripts/e2e-security.mjs
 import crypto from 'node:crypto';

@@ -1,3 +1,11 @@
+/*!
+ * BRAVE Enterprise Service Desk (ITSM)
+ * Copyright (c) 2026 Geiger Lucas Contreiras Carlos. Todos os direitos reservados.
+ *
+ * Software proprietário e confidencial. É proibida a cópia, reprodução, modificação,
+ * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
+ * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
+ */
 import React, { useEffect, useState } from 'react';
 import { Check, Eye, FileText, Forward, Flame, Send, Sparkles, X } from 'lucide-react';
 import { apiFetch, formatDateTimePt } from '../lib/api';
@@ -281,8 +289,8 @@ export const IncidentManagementModule: React.FC<{
 
       {/* Incident 360° & War Room Modal */}
       {selected && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSelected(null)}>
+          <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-3xl w-full h-dvh max-h-dvh flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
                 <p className="text-xs font-mono text-amber-400">
@@ -587,8 +595,8 @@ export const ProblemManagementModule: React.FC<{
       )}
 
       {selected && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSelected(null)}>
+          <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-3xl w-full h-dvh max-h-dvh flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
                 <p className="text-xs font-mono text-amber-400">
@@ -967,9 +975,9 @@ export const ChangeManagementModule: React.FC<{
       )}
 
       {selected && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSelected(null)}>
+          <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-2xl w-full h-dvh max-h-dvh overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 z-10 px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
                 <p className="text-xs font-mono text-amber-400">
                   {selected.rfcCode} · {selected.changeType}
@@ -1424,8 +1432,8 @@ export const ServiceRequestModule: React.FC<{
 
       {/* Full-Info Service Request Detail & Forwarding Modal */}
       {selected && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-slate-900/40" onClick={() => setSelected(null)}>
+          <div role="dialog" aria-modal="true" className="bg-white shadow-2xl max-w-4xl w-full h-dvh max-h-dvh flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-xs font-mono text-amber-400">
