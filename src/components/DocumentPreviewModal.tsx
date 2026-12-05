@@ -16,7 +16,8 @@ import {
   exportCorporatePdf,
   generateQrDataUrl,
 } from '../lib/exportDocs';
-import { BraveSegurosLogo } from './BrandUI';
+import { BraveLogo } from './BrandUI';
+import { APP_NAME, ORGANIZATION_NAME } from '../lib/brand';
 
 export const DocumentPreviewModal: React.FC<{
   open: boolean;
@@ -100,7 +101,7 @@ export const DocumentPreviewModal: React.FC<{
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
         <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-4 no-print">
           <div className="flex items-center gap-3 min-w-0">
-            <BraveSegurosLogo size={32} inverted />
+            <BraveLogo size={32} inverted />
             <div className="min-w-0">
               <h3 className="text-sm font-bold truncate">Pré-Visualização Documental & Exportação</h3>
               <p className="text-xs text-slate-300 font-mono truncate">{payload.reference}</p>
@@ -178,9 +179,10 @@ export const DocumentPreviewModal: React.FC<{
           <div className="border border-slate-200 rounded-xl p-6">
             <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b-2 border-amber-500">
               <div className="flex items-center gap-3">
-                <BraveSegurosLogo size={40} />
+                <BraveLogo size={40} />
                 <div>
-                  <p className="text-xs font-bold text-amber-600 tracking-wide">BRAVE SEGUROS, S.A.</p>
+                  <p className="text-xs font-bold text-amber-600 tracking-wide uppercase">{APP_NAME}</p>
+                  <p className="text-[10px] text-slate-500">{ORGANIZATION_NAME}</p>
                   <h4 className="text-lg font-bold text-slate-900">{payload.title}</h4>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Referência: <span className="font-mono font-semibold">{payload.reference}</span> ·

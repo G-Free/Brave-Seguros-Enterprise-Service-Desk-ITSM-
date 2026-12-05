@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, formatDateTimePt } from '../lib/api';
 import { AuthUser, MODULES_CATALOG, ModuleId } from '../types/itsm';
-import { BraveSegurosLogo, InstitutionalWatermark } from './BrandUI';
+import { BraveWordmark, InstitutionalWatermark } from './BrandUI';
 
 interface SearchGroup {
   category: string;
@@ -201,15 +201,7 @@ export const GlobalShell: React.FC<{
             onClick={() => onNavigate('hub')}
             className="flex items-center gap-2.5 text-left"
           >
-            <BraveSegurosLogo size={34} inverted />
-            <div className="hidden sm:block">
-              <p className="text-sm font-bold tracking-tight text-white whitespace-nowrap leading-none">
-                Brave Seguros
-              </p>
-              <p className="text-[11px] text-amber-400 font-medium whitespace-nowrap mt-0.5">
-                Enterprise Service Desk
-              </p>
-            </div>
+            <BraveWordmark size={34} inverted compact />
           </button>
 
           <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] font-mono text-slate-300 whitespace-nowrap">

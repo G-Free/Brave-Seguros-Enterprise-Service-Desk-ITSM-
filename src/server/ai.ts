@@ -216,7 +216,7 @@ aiRouter.post('/chat', validate('POST /chat'), requireAuth, requirePermission('a
         ? allTickets.filter((t) => t.departmentId === user.departmentId)
         : allTickets;
 
-    const systemContext = `És o Assistente Inteligente da Brave Seguros • Enterprise Service Desk.
+    const systemContext = `És o Assistente Inteligente do BRAVE Enterprise Service Desk (ITSM), plataforma ITSM da Brave Seguros.
 Utilizador autenticado: ${user.fullName} (${user.roleName}, Departamento: ${user.departmentName}, Âmbito RBAC: ${user.dataScope}).
 
 REGRAS ESTRITAS DE SEGURANÇA E GOVERNANÇA:

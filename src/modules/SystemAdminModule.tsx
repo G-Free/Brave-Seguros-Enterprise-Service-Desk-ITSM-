@@ -37,7 +37,7 @@ export const SystemAdminModule: React.FC<{
   const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [adminSection, setAdminSection] = useState<'general' | 'org' | 'rbac' | 'workflows' | 'integrations' | 'audit'>('general');
   const [generalCfg, setGeneralCfg] = useState({
-    appName: 'Brave Seguros • Enterprise Service Desk',
+    appName: 'BRAVE Enterprise Service Desk (ITSM)',
     language: 'Português (AO/PT)',
     timezone: 'Africa/Luanda (WAT UTC+1)',
     currency: 'AOA',

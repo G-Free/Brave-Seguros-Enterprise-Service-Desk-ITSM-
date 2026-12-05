@@ -1,3 +1,4 @@
+import { APP_NAME, ORGANIZATION_NAME } from './brand';
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import QRCode from 'qrcode';
@@ -32,7 +33,8 @@ export async function generateQrDataUrl(text: string): Promise<string> {
 export async function exportCorporatePdf(payload: DocumentExportPayload): Promise<{ sha256: string }> {
   const issuedAt = new Date().toLocaleString('pt-PT');
   const rawCanonical = JSON.stringify({
-    org: 'Brave Seguros, S.A.',
+    org: ORGANIZATION_NAME,
+    application: APP_NAME,
     ref: payload.reference,
     title: payload.title,
     issuedAt,
@@ -56,7 +58,7 @@ export async function exportCorporatePdf(payload: DocumentExportPayload): Promis
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text('BRAVE SEGUROS • ENTERPRISE SERVICE DESK', 40, 34);
+  doc.text(APP_NAME.toUpperCase(), 40, 34);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -111,7 +113,7 @@ export async function exportCorporatePdf(payload: DocumentExportPayload): Promis
       doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
       doc.text(
-        `Brave Seguros, S.A. · Documento Corporativo ITSM · Integridade SHA-256: ${sha256.slice(0, 32)}...`,
+        `${APP_NAME} · ${ORGANIZATION_NAME} · Integridade SHA-256: ${sha256.slice(0, 32)}...`,
         40,
         pageHeight - 32
       );

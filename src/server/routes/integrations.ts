@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { APP_NAME } from '../../lib/brand.ts';
 import { validate } from '../validation.ts';
 import {
   DEFAULT_EMAIL_CONFIG,
@@ -323,7 +324,7 @@ router.post('/integrations-hub/outbound-dispatch', validate('POST /integrations-
       const [dept] = sr.departmentId ? await db.select().from(departments).where(eq(departments.id, sr.departmentId)) : [];
       targetReqCode = sr.requestCode;
       payload = {
-        sourceSystem: 'Brave Seguros • Enterprise Service Desk',
+        sourceSystem: APP_NAME,
         event: 'SERVICE_REQUEST_DISPATCH',
         sentAt: new Date().toISOString(),
         sentBy: req.authUser!.email,
@@ -343,7 +344,7 @@ router.post('/integrations-hub/outbound-dispatch', validate('POST /integrations-
       };
     } else {
       payload = {
-        sourceSystem: 'Brave Seguros • Enterprise Service Desk',
+        sourceSystem: APP_NAME,
         event: 'INTEGRATION_CONNECTIVITY_TEST',
         sentAt: new Date().toISOString(),
         sentBy: req.authUser!.email,
@@ -466,8 +467,8 @@ router.post('/integrations-hub/send-email', validate('POST /integrations-hub/sen
 
     const delivery = await sendMailViaGateway({
       to: recipient,
-      subject: subject || 'Notificação Brave Seguros Service Desk',
-      text: body || 'Mensagem de teste do gateway de email Brave Seguros • Enterprise Service Desk.',
+      subject: subject || `Notificação ${APP_NAME}`,
+      text: body || `Mensagem de teste do gateway de email ${APP_NAME}.`,
     });
     const statusMsg = delivery.delivered ? `Email expedido para ${recipient}. ${delivery.detail}` : delivery.detail;
 
@@ -481,7 +482,7 @@ router.post('/integrations-hub/send-email', validate('POST /integrations-hub/sen
       newValue: {
         from: cfg.senderEmail,
         to: recipient,
-        subject: subject || 'Notificação Brave Seguros Service Desk',
+        subject: subject || `Notificação ${APP_NAME}`,
         bodyPreview: (body || '').slice(0, 200),
         smtpHost: cfg.smtpHost,
         tcpReachable,

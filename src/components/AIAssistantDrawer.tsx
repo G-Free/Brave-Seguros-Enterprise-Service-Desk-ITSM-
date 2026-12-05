@@ -35,7 +35,7 @@ const MANUAL_SECTIONS: ManualChapter[] = [
     badge: 'Capítulo 01 · Governação',
     title: 'Arquitectura ITIL 4, RBAC e Âmbito de Dados',
     summary:
-      'A plataforma Brave Seguros • Enterprise Service Desk centraliza operações de TI segundo ITIL 4, COBIT e ISO/IEC 20000 com segregação rigorosa de acessos.',
+      'A plataforma BRAVE Enterprise Service Desk (ITSM) centraliza operações de TI segundo ITIL 4, COBIT e ISO/IEC 20000 com segregação rigorosa de acessos.',
     steps: [
       'Acesso por perfil RBAC: o sistema aplica controlo de permissões no servidor e no cliente (Super Administrador tem acesso integral aos 18 módulos).',
       'Âmbitos de dados: "all" (toda a organização), "department" (direcção do utilizador) e "own" (apenas tickets/pedidos próprios).',
@@ -171,7 +171,7 @@ export const AIAssistantDrawer: React.FC<{
   const [messages, setMessages] = useState<ChatItem[]>([
     {
       role: 'model',
-      text: `Olá ${user.fullName}. Sou o Assistente Inteligente ITSM da Brave Seguros. Posso analisar tendências, resumir incidentes visíveis ao seu perfil (${user.roleName}), explicar processos do Manual da Plataforma e apoiar análises de causa-raiz. Nota: nunca executo alterações nem aprovações sem confirmação humana explícita.`,
+      text: `Olá ${user.fullName}. Sou o Assistente Inteligente do BRAVE Enterprise Service Desk (ITSM). Posso analisar tendências, resumir incidentes visíveis ao seu perfil (${user.roleName}), explicar processos do Manual da Plataforma e apoiar análises de causa-raiz. Nota: nunca executo alterações nem aprovações sem confirmação humana explícita.`,
     },
   ]);
   const [input, setInput] = useState('');

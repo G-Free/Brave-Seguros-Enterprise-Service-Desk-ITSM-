@@ -8,44 +8,50 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ToastMessage } from '../types/itsm';
+import { APP_BRAND, APP_NAME, APP_TAGLINE } from '../lib/brand';
 
-export const BraveSegurosLogo: React.FC<{ size?: number; inverted?: boolean }> = ({
-  size = 36,
-  inverted = false,
-}) => (
+/** BRAVE Enterprise Service Desk mark: bold "B" monogram (amber) on slate, with a service baseline. */
+export const BraveLogo: React.FC<{ size?: number; inverted?: boolean }> = ({ size = 36, inverted = false }) => (
   <svg
     width={size}
     height={size}
     viewBox="0 0 40 40"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
-    aria-label="Brave Seguros"
+    role="img"
+    aria-label={APP_NAME}
     className="shrink-0"
   >
-    <rect
-      x="2"
-      y="2"
-      width="36"
-      height="36"
-      rx="9"
-      fill={inverted ? '#1E293B' : '#0F172A'}
-      stroke={inverted ? '#334155' : '#1E293B'}
-      strokeWidth="1.5"
-    />
+    <rect x="2" y="2" width="36" height="36" rx="9" fill={inverted ? '#1E293B' : '#0F172A'} stroke={inverted ? '#334155' : '#1E293B'} strokeWidth="1.5" />
     <path
-      d="M20 7.5L30 11.5V20.2C30 26.2 25.7 31.1 20 33C14.3 31.1 10 26.2 10 20.2V11.5L20 7.5Z"
-      stroke="#F59E0B"
-      strokeWidth="2.2"
-      strokeLinejoin="round"
+      d="M13 10h9.2c4 0 6.6 2.1 6.6 5.3 0 2.1-1.1 3.6-2.9 4.3 2.4.6 3.9 2.4 3.9 4.9 0 3.6-2.8 5.5-7.1 5.5H13V10Zm5 3.9v4.6h3.4c1.6 0 2.5-.8 2.5-2.3s-.9-2.3-2.5-2.3H18Zm0 8.2v4.1h3.9c1.8 0 2.7-.7 2.7-2.1 0-1.3-.9-2-2.7-2H18Z"
+      fill="#F59E0B"
     />
-    <path
-      d="M15.5 20L18.7 23.2L25 16.5"
-      stroke="#FFFFFF"
-      strokeWidth="2.3"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
+    <rect x="13" y="32" width="14" height="2" rx="1" fill="#FFFFFF" />
   </svg>
+);
+
+/** @deprecated use BraveLogo */
+export const BraveSegurosLogo = BraveLogo;
+
+/** Logo + "BRAVE / Enterprise Service Desk (ITSM)" lockup. */
+export const BraveWordmark: React.FC<{ size?: number; inverted?: boolean; compact?: boolean; className?: string }> = ({
+  size = 36,
+  inverted = true,
+  compact = false,
+  className = '',
+}) => (
+  <div className={`flex items-center gap-2.5 ${className}`}>
+    <BraveLogo size={size} inverted={inverted} />
+    <div className={compact ? 'hidden sm:block' : ''}>
+      <p className={`font-extrabold tracking-[0.18em] leading-none ${inverted ? 'text-white' : 'text-slate-900'} ${size >= 44 ? 'text-xl' : 'text-sm'}`}>
+        {APP_BRAND}
+      </p>
+      <p className={`font-medium whitespace-nowrap mt-1 ${inverted ? 'text-amber-400' : 'text-amber-600'} ${size >= 44 ? 'text-sm' : 'text-[11px]'}`}>
+        {APP_TAGLINE}
+      </p>
+    </div>
+  </div>
 );
 
 export const InstitutionalWatermark: React.FC = () => (

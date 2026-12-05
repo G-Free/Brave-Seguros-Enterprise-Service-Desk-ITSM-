@@ -8,7 +8,8 @@ import { BookOpen, Bot } from 'lucide-react';
 import { apiFetch } from './lib/api';
 import type { DocumentExportPayload } from './lib/exportDocs';
 import { AuthUser, LookupsData, ModuleId, ToastMessage } from './types/itsm';
-import { BraveSegurosLogo, ToastContainer } from './components/BrandUI';
+import { BraveLogo, ToastContainer } from './components/BrandUI';
+import { APP_BRAND, APP_NAME, APP_TAGLINE } from './lib/brand';
 import { AuthScreen } from './components/AuthScreen';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { GlobalShell } from './components/GlobalShell';
@@ -156,13 +157,16 @@ export default function App() {
     setActiveModule(mod);
   }, []);
 
+  useEffect(() => {
+    document.title = APP_NAME;
+  }, []);
+
   if (initializing) {
     return (
       <div className="min-h-screen bg-slate-900 text-white flex flex-col items-center justify-center p-6">
-        <BraveSegurosLogo size={52} inverted />
-        <p className="mt-4 text-sm font-bold tracking-tight">
-          Brave Seguros • Enterprise Service Desk
-        </p>
+        <BraveLogo size={56} inverted />
+        <p className="mt-4 text-lg font-extrabold tracking-[0.18em]">{APP_BRAND}</p>
+        <p className="text-sm font-medium text-slate-300">{APP_TAGLINE}</p>
         <p className="mt-1 text-xs text-amber-400">
           A validar credenciais e serviços corporativos...
         </p>
