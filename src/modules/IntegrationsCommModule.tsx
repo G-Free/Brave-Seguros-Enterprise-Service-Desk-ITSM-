@@ -55,11 +55,11 @@ export const IntegrationsCommModule: React.FC<{
     smtpHost: 'smtp.office365.com',
     smtpPort: 587,
     smtpEncryption: 'STARTTLS',
-    smtpUser: 'servicedesk@braveseguros.co.ao',
+    smtpUser: 'servicedesk@brave.co.ao',
     smtpPassword: '',
     hasSmtpPassword: false,
     senderName: 'BRAVE Enterprise Service Desk (ITSM)',
-    senderEmail: 'servicedesk@braveseguros.co.ao',
+    senderEmail: 'servicedesk@brave.co.ao',
     notifyOnCreate: true,
     notifyOnForward: true,
     notifyOnApprove: true,
@@ -67,7 +67,7 @@ export const IntegrationsCommModule: React.FC<{
     inboundProtocol: 'IMAP + Webhook',
     inboundHost: 'outlook.office365.com',
     inboundPort: 993,
-    inboundMailbox: 'suporte@braveseguros.co.ao',
+    inboundMailbox: 'suporte@brave.co.ao',
     hasInboundMailSecret: false,
     inboundMailWebhookPath: '/api/integrations/inbound-email',
     allowedSenderDomains: '',
@@ -656,7 +656,7 @@ export const IntegrationsCommModule: React.FC<{
                   className="px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono"
                 />
                 <input
-                  placeholder="Domínios permitidos (vazio = todos; ex: braveseguros.co.ao)"
+                  placeholder="Domínios permitidos (vazio = todos; ex: brave.co.ao)"
                   value={emailCfg.allowedSenderDomains}
                   onChange={(e) => setEmailCfg({ ...emailCfg, allowedSenderDomains: e.target.value })}
                   className="px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono"
