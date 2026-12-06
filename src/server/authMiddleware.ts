@@ -217,6 +217,7 @@ const PUBLIC_PATHS = new Set([
   '/integrations/inbound-email',
   '/integrations/email/poll',
   '/events/ingest',
+  '/inventory/ingest',
 ]);
 
 export const authenticateFirst = (req: AuthRequest, res: Response, next: NextFunction) => {

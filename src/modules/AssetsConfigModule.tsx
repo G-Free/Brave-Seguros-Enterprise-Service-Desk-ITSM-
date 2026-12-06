@@ -11,6 +11,7 @@ import type { DocumentExportPayload } from '../lib/exportDocs';
 import { can } from '../lib/permissions';
 import { AuthUser, LookupsData } from '../types/itsm';
 import { AssetManagementModule, CmdbModule } from './AssetsAndServicesModules';
+import { InventorySection } from './InventorySection';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
 
@@ -19,14 +20,14 @@ export const AssetsConfigModule: React.FC<{
   user: AuthUser;
   lookups: LookupsData;
   highlightRef?: string;
-  initialSection?: 'assets' | 'cmdb';
+  initialSection?: 'assets' | 'cmdb' | 'software';
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
 }> = ({ user, lookups, highlightRef, initialSection = 'assets', onNotify, onOpenExport }) => {
   const canAssets = can(user, 'asset-management', 'view');
   const canCmdb = can(user, 'cmdb', 'view');
   const fallback = canAssets ? 'assets' : 'cmdb';
-  const [section, setSection] = useState<'assets' | 'cmdb'>(initialSection === 'cmdb' && canCmdb ? 'cmdb' : fallback);
+  const [section, setSection] = useState<'assets' | 'cmdb' | 'software'>(initialSection === 'cmdb' && canCmdb ? 'cmdb' : fallback);
   const [focus, setFocus] = useState<{ assetId?: number; ciId?: number; n: number }>({ n: 0 });
 
   useEffect(() => {
@@ -36,8 +37,13 @@ export const AssetsConfigModule: React.FC<{
   const options = [
     ...(canAssets ? [{ value: 'assets', label: 'Activos' }] : []),
     ...(canCmdb ? [{ value: 'cmdb', label: 'Configuração (CMDB)' }] : []),
+    ...(canAssets ? [{ value: 'software', label: 'Software instalado' }] : []),
   ];
-  const sections = { value: section, options, onChange: (v: string) => setSection(v as 'assets' | 'cmdb') };
+  const sections = { value: section, options, onChange: (v: string) => setSection(v as 'assets' | 'cmdb' | 'software') };
+
+  if (section === 'software') {
+    return <InventorySection user={user} onNotify={onNotify} sections={sections} onOpenAsset={(assetId) => { setFocus({ assetId, n: focus.n + 1 }); setSection('assets'); }} />;
+  }
 
   return section === 'assets' ? (
     <AssetManagementModule

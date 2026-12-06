@@ -6,6 +6,7 @@
  * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
  * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
  */
+import './asyncErrors.ts';
 import express from 'express';
 import crypto from 'crypto';
 import { apiRouter } from './apiRouter.ts';

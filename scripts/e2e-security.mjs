@@ -712,5 +712,63 @@ check('conta bloqueada com palavra-passe certa continua recusada', (await api('/
 const anonUp2 = await fetch(`${BASE}/api/attachments?entityType=ticket&entityId=1`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: Buffer.alloc(1024) });
 check('upload sem sessão recusado', anonUp2.status === 401);
 
+// ── Inventário de software (agente PowerShell + importação)
+console.log('[Inventário de software]');
+const invMachine = (host, serial, software, extra = {}) => ({ hostname: host, serialNumber: serial, manufacturer: 'Dell Inc.', model: 'Latitude 5440', osName: 'Microsoft Windows 11 Pro', osVersion: '10.0.22631 (build 22631)', lastUser: 'BRAVE\\joao.silva', agentVersion: '1.0.0', software, ...extra });
+const baseSw = [
+  { name: '7-Zip 23.01 (x64)', version: '23.01', publisher: 'Igor Pavlov', installDate: '20240115' },
+  { name: 'Google Chrome', version: '131.0.6778.86', publisher: 'Google LLC', installDate: '20241120' },
+  { name: 'Google Chrome', version: '131.0.6778.86', publisher: 'Google LLC', installDate: '20241120' },
+  { name: 'Microsoft 365 Apps for enterprise - pt-pt', version: '16.0.18129.20158', publisher: 'Microsoft Corporation' },
+  { name: 'Oracle Client 19c', version: '19.3.0', publisher: 'Oracle Corporation' },
+];
+check('inventário: envio sem chave recusado', (await api('/api/inventory/ingest', { method: 'POST', body: invMachine('PC-X', 'SNX', baseSw) })).status === 401);
+check('inventário: colaborador não gera a chave', (await api('/api/inventory/ingest-key', { method: 'POST', token: colabTok })).status === 403);
+const ivk = await api('/api/inventory/ingest-key', { method: 'POST', token: adm4 });
+check('inventário: chave gerada pelo administrador', /^ivk_/.test(ivk.json?.key || ''));
+const IVH = { 'X-Inventory-Key': ivk.json.key };
+const inv1 = await api('/api/inventory/ingest', { method: 'POST', headers: IVH, body: invMachine(`PC-E2E-${stamp}`, `SN-${stamp}`, baseSw) });
+check('inventário: máquina nova registada como activo descoberto', inv1.status === 202 && inv1.json?.created === true && inv1.json?.software === 4, JSON.stringify(inv1.json));
+const aid = inv1.json.assetId;
+const sw1 = await api(`/api/assets/${aid}/software`, { token: adm4 });
+check('inventário: software da máquina e dados (SO, utilizador)', sw1.json?.installed?.length === 4 && sw1.json?.machine?.osName === 'Microsoft Windows 11 Pro' && /joao/.test(sw1.json?.machine?.lastLoggedUser || ''));
+const inv2 = await api('/api/inventory/ingest', { method: 'POST', headers: IVH, body: invMachine(`PC-E2E-${stamp}-RENOMEADO`, `SN-${stamp}`, [{ name: '7-Zip 24.08 (x64)', version: '24.08', publisher: 'Igor Pavlov' }, ...baseSw.slice(1, 4)]) });
+check('inventário: mesma máquina pelo número de série (renomeada)', inv2.json?.assetId === aid && inv2.json?.created === false);
+check('inventário: programas desinstalados ficam no histórico', inv2.json?.removed === 2, JSON.stringify(inv2.json));
+const sw2 = await api(`/api/assets/${aid}/software`, { token: adm4 });
+check('inventário: histórico mostra o que saiu', sw2.json?.removed?.some((r) => /Oracle/.test(r.name)) && sw2.json?.installed?.some((r) => r.version === '24.08'));
+const catI = await api('/api/inventory/catalog', { token: adm4 });
+const zip = catI.json?.filter((c) => /^7-zip/i.test(c.name));
+check('inventário: versões diferentes no mesmo produto do catálogo', zip?.length === 1 && zip[0].status === 'Por avaliar', JSON.stringify(zip));
+const chrome = catI.json.find((c) => c.name === 'Google Chrome');
+check('inventário: colaborador não classifica software', (await api(`/api/inventory/catalog/${chrome.id}`, { method: 'PATCH', token: colabTok, body: { status: 'Autorizado' } })).status === 403);
+const bad = await api('/api/inventory/ingest', { method: 'POST', headers: IVH, body: invMachine(`PC-B-${stamp}`, `SNB-${stamp}`, [{ name: 'uTorrent', version: '3.6', publisher: 'BitTorrent Inc.' }]) });
+const ut = (await api('/api/inventory/catalog', { token: adm4 })).json.find((c) => c.name === 'uTorrent');
+check('inventário: classificar como proibido', (await api(`/api/inventory/catalog/${ut.id}`, { method: 'PATCH', token: adm4, body: { status: 'Proibido', category: 'P2P' } })).json?.status === 'Proibido');
+const bad2I = await api('/api/inventory/ingest', { method: 'POST', headers: IVH, body: invMachine(`PC-C-${stamp}`, `SNC-${stamp}`, [{ name: 'uTorrent', version: '3.6', publisher: 'BitTorrent Inc.' }]) });
+check('inventário: software proibido abre ticket de segurança', bad2I.json?.prohibited?.includes('uTorrent') && /^TKT-/.test(bad2I.json?.ticketNumber || ''), JSON.stringify(bad2I.json));
+const bad3 = await api('/api/inventory/ingest', { method: 'POST', headers: IVH, body: invMachine(`PC-C-${stamp}`, `SNC-${stamp}`, [{ name: 'uTorrent', version: '3.6', publisher: 'BitTorrent Inc.' }]) });
+check('inventário: sem ticket repetido no envio seguinte', !bad3.json?.ticketNumber);
+const lic1 = await api('/api/licenses', { method: 'POST', token: adm4, body: { name: 'Licença e2e 7-Zip', licenseType: 'Por dispositivo', quantity: 1, unitCost: 10 } });
+await api('/api/inventory/ingest', { method: 'POST', headers: IVH, body: invMachine(`PC-D-${stamp}`, `SND-${stamp}`, [{ name: '7-Zip 23.01 (x64)', version: '23.01', publisher: 'Igor Pavlov' }]) });
+check('inventário: software ligado a uma licença', (await api(`/api/inventory/catalog/${zip[0].id}`, { method: 'PATCH', token: adm4, body: { licenseId: lic1.json.id, status: 'Autorizado' } })).json?.licenseId === lic1.json.id);
+const licD2 = await api(`/api/licenses/${lic1.json.id}`, { token: adm4 });
+check('inventário: conformidade da licença conta as instalações reais', licD2.json?.license?.detectedInstalls === 2 && licD2.json?.license?.compliance === 'Excesso de utilização', JSON.stringify(licD2.json?.license));
+check('inventário: catálogo mostra o défice de licenças', (await api('/api/inventory/catalog', { token: adm4 })).json.find((c) => c.id === zip[0].id)?.licenseGap === 1);
+const imp = await api('/api/inventory/import', { method: 'POST', token: adm4, body: { rows: [
+  { hostname: `SRV-IMP-${stamp}`, serialNumber: '', name: 'Oracle Database 19c Enterprise Edition', version: '19.21', publisher: 'Oracle', osName: 'Windows Server 2022 Standard' },
+  { hostname: `SRV-IMP-${stamp}`, name: 'Veeam Agent for Microsoft Windows', version: '6.1', publisher: 'Veeam Software Group GmbH' },
+] } });
+check('inventário: importação de ficheiro regista a máquina e o software', imp.status === 200 && imp.json?.machines === 1 && imp.json?.software === 2, JSON.stringify(imp.json));
+const machines = await api('/api/inventory/machines', { token: adm4 });
+check('inventário: lista de máquinas com contagens', machines.json?.some((m) => m.id === aid && m.software === 3 && !m.stale) && machines.json?.some((m) => m.prohibited === 1));
+check('inventário: resumo', (await api('/api/inventory/summary', { token: adm4 })).json?.machines?.reporting >= 4);
+check('inventário: colaborador não vê o inventário', (await api('/api/inventory/machines', { token: colabTok })).status === 403);
+check('inventário: chave de inventário não abre a ingestão de eventos', (await api('/api/events/ingest', { method: 'POST', headers: { 'X-Event-Key': ivk.json.key }, body: { node: 'x', message: 'abc' } })).status === 401);
+const scr = await fetch(`${BASE}/api/inventory/agent-script`, { headers: { Authorization: `Bearer ${adm4}` } });
+const scrText = await scr.text();
+check('inventário: agente descarregável com o endereço da plataforma', scr.status === 200 && scrText.includes('/api/inventory/ingest') && !scrText.includes('__BRAVE_API_URL__') && scrText.includes('\r\n'));
+check('inventário: lista acima de 3000 programas recusada', (await api('/api/inventory/ingest', { method: 'POST', headers: IVH, body: invMachine('PC-BIG', 'SN-BIG', Array.from({ length: 3001 }, (_, i) => ({ name: `App ${i}` }))) })).status === 400);
+
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

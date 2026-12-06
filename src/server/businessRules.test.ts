@@ -154,4 +154,29 @@ assert.equal(red.inboundSecret, '');
   assert.equal(sanitizeFileName('../../etc/passwd'), '_.._etc_passwd');
 }
 
+// --- Async handler errors become a 500, not a process crash (Express 4)
+{
+  await import('./asyncErrors.ts');
+  const { default: express } = await import('express');
+  const app = express();
+  app.get('/boom', async () => {
+    throw new Error('db down');
+  });
+  app.use((_err: unknown, _req: any, res: any, _next: any) => res.status(500).json({ error: 'Erro interno do servidor.' }));
+  const server = app.listen(0);
+  const port = (server.address() as any).port;
+  const r = await fetch(`http://127.0.0.1:${port}/boom`);
+  assert.equal(r.status, 500);
+  server.close();
+}
+
+// --- Software inventory normalisation: one catalogue entry per product
+{
+  const { normalizeSoftware } = await import('./routes/inventory.ts');
+  assert.equal(normalizeSoftware('7-Zip 23.01 (x64)', 'Igor Pavlov'), normalizeSoftware('7-Zip 24.08 (x64 edition)', 'Igor Pavlov'));
+  assert.equal(normalizeSoftware('Python 3.12.1 (64-bit)', 'Python Software Foundation'), normalizeSoftware('Python 3.11.9 (64-bit)', 'Python Software Foundation'));
+  assert.notEqual(normalizeSoftware('Microsoft Office Professional Plus 2016', 'Microsoft Corporation'), normalizeSoftware('Microsoft Office Professional Plus 2019', 'Microsoft Corporation'));
+  assert.equal(normalizeSoftware('Google Chrome', 'Google LLC'), 'google chrome|google');
+}
+
 console.log('ALL_ITSM_BUSINESS_RULE_TESTS_PASSED');
