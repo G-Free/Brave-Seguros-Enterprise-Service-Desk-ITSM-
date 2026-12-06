@@ -179,4 +179,33 @@ assert.equal(red.inboundSecret, '');
   assert.equal(normalizeSoftware('Google Chrome', 'Google LLC'), 'google chrome|google');
 }
 
+// --- GRC methodology: sampling by criticality, effectiveness and compliance status, KRIs, vendor risk
+{
+  const g = await import('./routes/grc.ts');
+  assert.equal(g.sampleSizeFor(1000, 'Alta'), 100); // 10 %
+  assert.equal(g.sampleSizeFor(1000, 'Média'), 50); // 5 %
+  assert.equal(g.sampleSizeFor(1000, 'Baixa'), 20); // 2 %
+  assert.equal(g.sampleSizeFor(15, 'Baixa'), 1); // minimum 1
+  assert.equal(g.sampleSizeFor(3, 'Alta'), 1);
+  assert.equal(g.sampleSizeFor(0, 'Alta'), 0);
+  assert.equal(g.effectivenessPct(50, 2), 96);
+  assert.equal(g.effectivenessPct(0, 0), null);
+  assert.equal(g.complianceStatusFor(96), 'Conforme');
+  assert.equal(g.complianceStatusFor(90), 'Conforme');
+  assert.equal(g.complianceStatusFor(85), 'Em avaliação');
+  assert.equal(g.complianceStatusFor(79), 'Não conforme');
+  assert.equal(g.complianceStatusFor(null), 'Informação insuficiente');
+  assert.equal(g.findingClassificationFor('Não conforme'), 'Não conformidade');
+  assert.equal(g.findingClassificationFor('Em avaliação'), 'Conformidade parcial');
+  assert.equal(g.findingClassificationFor('Conforme'), null);
+  assert.equal(g.kriLevel({ direction: 'Maior é pior', warningThreshold: 5, criticalThreshold: 10 }, 7), 'Alerta');
+  assert.equal(g.kriLevel({ direction: 'Maior é pior', warningThreshold: 5, criticalThreshold: 10 }, 10), 'Crítico');
+  assert.equal(g.kriLevel({ direction: 'Menor é pior', warningThreshold: 95, criticalThreshold: 90 }, 92), 'Alerta');
+  assert.equal(g.kriLevel({ direction: 'Menor é pior', warningThreshold: 95, criticalThreshold: 90 }, 99), 'Normal');
+  const all = (v: number) => Object.fromEntries(g.VENDOR_CRITERIA.map((c) => [c, v]));
+  assert.deepEqual(g.vendorRiskScore(all(5)), { score: 100, level: 'Crítico' });
+  assert.equal(g.vendorRiskScore(all(1)).level, 'Baixo');
+  assert.equal(g.vendorRiskScore({ ...all(1), 'Acesso a dados e sistemas': 5 }).level, 'Alto'); // full data access is never low risk
+}
+
 console.log('ALL_ITSM_BUSINESS_RULE_TESTS_PASSED');

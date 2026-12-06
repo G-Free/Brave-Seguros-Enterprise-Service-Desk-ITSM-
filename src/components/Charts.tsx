@@ -29,6 +29,11 @@ export const CHART_COLORS = ['#0f172a', '#f59e0b', '#6366f1', '#10b981', '#ef444
 
 /** Semantic colours for common status words, so the same state reads the same everywhere. */
 const STATUS_COLORS: Array<[RegExp, string]> = [
+  // GRC compliance scale (checked first: "Não conformidade" must not read as "conforme")
+  [/n[aã]o conform|ineficaz|proibid/i, '#ef4444'],
+  [/n[aã]o avaliad|informa[cç][aã]o insuf|sem medi[cç]|por avaliar|por classificar/i, '#94a3b8'],
+  [/conformidade parcial|^em avalia|^alerta|reincid/i, '#f59e0b'],
+  [/^conforme$|^conformidade$|^eficaz$|autorizad|^normal$|encerrad/i, '#10b981'],
   [/cr[ií]tic|expirad|falh|bloquead|rejeit|cancel|faltou|desist|n[aã]o seleccion/i, '#ef4444'],
   [/alt[oa]|a vencer|degrad|pendente|em risco|atenç|aten[cç][aã]o|propost/i, '#f59e0b'],
   [/m[eé]di[oa]|em curso|em avalia|em execu|manuten|inscri|em revis|em mitiga/i, '#6366f1'],

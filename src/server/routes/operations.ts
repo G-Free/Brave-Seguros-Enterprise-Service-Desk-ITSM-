@@ -393,6 +393,7 @@ router.post('/risks', validate('POST /risks'), requireAuth, requirePermission('r
         exposureScore: score,
         exposureLevel,
         ownerName: body.ownerName || req.authUser!.fullName,
+        process: String(body.process || '').slice(0, 120),
         status: body.status || 'Em Mitigação',
         controlDescription: body.controlDescription || '',
         evidenceRef: body.evidenceRef || '',
@@ -428,6 +429,7 @@ router.patch('/risks/:id', validate('PATCH /risks/:id'), requireAuth, requirePer
         exposureScore: score,
         exposureLevel,
         status: body.status ?? existing.status,
+        process: body.process !== undefined ? String(body.process).slice(0, 120) : existing.process,
         evidenceRef: body.evidenceRef ?? existing.evidenceRef,
         mitigationPlan: body.mitigationPlan ?? existing.mitigationPlan,
       })

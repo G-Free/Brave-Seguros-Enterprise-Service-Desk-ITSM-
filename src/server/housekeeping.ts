@@ -6,6 +6,7 @@
  * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
  * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
  */
+import { alertOverdueActions, refreshAutomaticKris } from './routes/grc.ts';
 import { and, eq, gte, inArray, isNull, notInArray } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
@@ -230,5 +231,7 @@ export async function runHousekeeping() {
     autoClosed: await safe('auto-close', () => autoCloseResolvedTickets()),
     recurrenceAlerts: await safe('recurrence', notifyRecurrence),
     renewalAlerts: await safe('renewals', renewalAlerts),
+    grcKris: await safe('grc-kris', () => refreshAutomaticKris()),
+    grcOverdueActions: await safe('grc-actions', alertOverdueActions),
   };
 }

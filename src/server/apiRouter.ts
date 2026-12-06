@@ -28,6 +28,7 @@ import { router as ticketFlowRoutes } from './routes/ticketFlow.ts';
 import { router as governanceRoutes } from './routes/governance.ts';
 import { router as deliveryRoutes } from './routes/delivery.ts';
 import { router as inventoryRoutes } from './routes/inventory.ts';
+import { router as grcRoutes } from './routes/grc.ts';
 
 /** Composition root: one router per ITSM module (see src/server/routes). */
 export const apiRouter = Router();
@@ -45,6 +46,7 @@ apiRouter.use(usersRbacRoutes);
 apiRouter.use(governanceRoutes);
 apiRouter.use(deliveryRoutes);
 apiRouter.use(inventoryRoutes);
+apiRouter.use(grcRoutes);
 apiRouter.use(operationsRoutes);
 apiRouter.use(reportsRoutes);
 apiRouter.use(adminRoutes);
