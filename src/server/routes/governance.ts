@@ -7,11 +7,13 @@
  * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
  */
 import { Router } from 'express';
-import { asc, inArray } from 'drizzle-orm';
+import { and, asc, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from '../validation.ts';
 import {
   budgets,
+  installedSoftware,
+  softwareCatalog,
   complianceObligations,
   controlTests,
   controls,
@@ -95,24 +97,38 @@ const licenseSchema = z
   })
   .strip();
 
-function licenseState(l: typeof softwareLicenses.$inferSelect, used: number) {
+function licenseState(l: typeof softwareLicenses.$inferSelect, assigned: number, detected = 0) {
+  // Per-device licences count what the inventory actually finds installed, if that is higher.
+  const used = l.licenseType === 'Por dispositivo' ? Math.max(assigned, detected) : assigned;
   const left = daysUntil(l.endDate);
   let status = l.status;
   if (status !== 'Cancelada' && left !== null) status = left < 0 ? 'Expirada' : left <= l.renewalAlertDays ? 'A expirar' : 'Activa';
   const compliance = used > l.quantity ? 'Excesso de utilização' : used === l.quantity ? 'No limite' : 'Conforme';
-  return { status, daysToExpiry: left, used, available: Math.max(0, l.quantity - used), compliance, shortfall: Math.max(0, used - l.quantity) };
+  return { status, daysToExpiry: left, used, assigned, detectedInstalls: detected, available: Math.max(0, l.quantity - used), compliance, shortfall: Math.max(0, used - l.quantity) };
+}
+
+/** Machines where the inventory found software linked to each licence (catalogue → licence). */
+async function detectedInstallsByLicense() {
+  const rows = await db
+    .select({ licenseId: softwareCatalog.licenseId, machines: sql<number>`count(distinct ${installedSoftware.assetId})` })
+    .from(installedSoftware)
+    .innerJoin(softwareCatalog, eq(installedSoftware.catalogId, softwareCatalog.id))
+    .where(and(isNull(installedSoftware.removedAt), isNotNull(softwareCatalog.licenseId)))
+    .groupBy(softwareCatalog.licenseId);
+  return new Map(rows.map((r) => [r.licenseId!, Number(r.machines)]));
 }
 
 router.get('/licenses', requireAuth, requirePermission('contracts-vendors', 'view'), async (_req, res) => {
-  const [rows, counts, vend] = await Promise.all([
+  const [rows, counts, vend, detected] = await Promise.all([
     db.select().from(softwareLicenses).orderBy(asc(softwareLicenses.name)),
     db.select({ licenseId: licenseAssignments.licenseId }).from(licenseAssignments),
     db.select({ id: vendors.id, name: vendors.name }).from(vendors),
+    detectedInstallsByLicense(),
   ]);
   const used = new Map<number, number>();
   for (const c of counts) used.set(c.licenseId, (used.get(c.licenseId) || 0) + 1);
   const vName = new Map(vend.map((v) => [v.id, v.name]));
-  res.json(rows.map((l) => ({ ...l, vendorName: l.vendorId ? vName.get(l.vendorId) || '' : '', ...licenseState(l, used.get(l.id) || 0) })));
+  res.json(rows.map((l) => ({ ...l, vendorName: l.vendorId ? vName.get(l.vendorId) || '' : '', ...licenseState(l, used.get(l.id) || 0, detected.get(l.id) || 0) })));
 });
 
 router.get('/licenses/:id', requireAuth, requirePermission('contracts-vendors', 'view'), async (req, res) => {
@@ -137,7 +153,8 @@ router.get('/licenses/:id', requireAuth, requirePermission('contracts-vendors', 
     .where(eq(licenseAssignments.licenseId, lid))
     .orderBy(desc(licenseAssignments.createdAt));
   const contract = l.contractId ? (await db.select().from(contracts).where(eq(contracts.id, l.contractId)))[0] || null : null;
-  res.json({ license: { ...l, ...licenseState(l, assigned.length) }, assignments: assigned, contract });
+  const detected = (await detectedInstallsByLicense()).get(lid) || 0;
+  res.json({ license: { ...l, ...licenseState(l, assigned.length, detected) }, assignments: assigned, contract });
 });
 
 router.post('/licenses', validateBody(licenseSchema), requireAuth, requirePermission('contracts-vendors', 'create'), async (req: AuthRequest, res) => {

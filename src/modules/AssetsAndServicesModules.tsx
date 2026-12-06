@@ -8,6 +8,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
+import { AssetSoftwarePanel } from './InventorySection';
 import { BookOpen, Network, QrCode, ThumbsUp, X } from 'lucide-react';
 import { apiFetch, formatCurrency } from '../lib/api';
 import type { DocumentExportPayload } from '../lib/exportDocs';
@@ -411,6 +412,8 @@ export const AssetManagementModule: React.FC<{
                   </button>
                 </div>
               </div>
+
+              <AssetSoftwarePanel assetId={selected.id} onNotify={onNotify} />
             </div>
           </div>
         </div>

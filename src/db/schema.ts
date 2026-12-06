@@ -199,6 +199,14 @@ export const assets = pgTable('assets', {
     .notNull()
     .default([]),
   notes: text('notes').default(''),
+  // Software inventory (PowerShell agent / file import)
+  hostname: text('hostname').notNull().default(''),
+  osName: text('os_name').notNull().default(''),
+  osVersion: text('os_version').notNull().default(''),
+  lastLoggedUser: text('last_logged_user').notNull().default(''),
+  lastInventoryAt: timestamp('last_inventory_at'),
+  inventorySource: text('inventory_source').notNull().default(''), // Agente | Importação
+  inventoryAgentVersion: text('inventory_agent_version').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -1142,4 +1150,47 @@ export const requestTasks = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('request_tasks_request_idx').on(t.requestId)]
+);
+
+// ---------------------------------------------------------------------------
+// Installed software inventory: normalised catalogue + what each machine has installed
+export const softwareCatalog = pgTable(
+  'software_catalog',
+  {
+    id: serial('id').primaryKey(),
+    normalizedKey: text('normalized_key').notNull(),
+    name: text('name').notNull(),
+    publisher: text('publisher').notNull().default(''),
+    category: text('category').notNull().default('Por classificar'),
+    status: text('status').notNull().default('Por avaliar'), // Autorizado | Proibido | Por avaliar
+    licenseId: integer('license_id').references(() => softwareLicenses.id, { onDelete: 'set null' }),
+    notes: text('notes').notNull().default(''),
+    reviewedById: integer('reviewed_by_id').references(() => users.id),
+    reviewedAt: timestamp('reviewed_at'),
+    firstSeenAt: timestamp('first_seen_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('software_catalog_key_idx').on(t.normalizedKey)]
+);
+
+export const installedSoftware = pgTable(
+  'installed_software',
+  {
+    id: serial('id').primaryKey(),
+    assetId: integer('asset_id').references(() => assets.id, { onDelete: 'cascade' }).notNull(),
+    catalogId: integer('catalog_id').references(() => softwareCatalog.id, { onDelete: 'cascade' }).notNull(),
+    name: text('name').notNull(),
+    version: text('version').notNull().default(''),
+    publisher: text('publisher').notNull().default(''),
+    installDate: text('install_date').notNull().default(''),
+    source: text('source').notNull().default('Agente'), // Agente | Importação
+    firstSeenAt: timestamp('first_seen_at').defaultNow().notNull(),
+    lastSeenAt: timestamp('last_seen_at').defaultNow().notNull(),
+    removedAt: timestamp('removed_at'),
+  },
+  (t) => [
+    index('installed_software_asset_idx').on(t.assetId),
+    index('installed_software_catalog_idx').on(t.catalogId),
+    uniqueIndex('installed_software_unique_idx').on(t.assetId, t.catalogId, t.version),
+  ]
 );

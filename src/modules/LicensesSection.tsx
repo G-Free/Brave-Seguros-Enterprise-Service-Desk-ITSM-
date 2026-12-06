@@ -185,6 +185,7 @@ const LicenseDetail: React.FC<{ id: number; user: AuthUser; lookups?: LookupsDat
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <Field label="Direitos / em uso">{l.licenseType === 'Site' ? `Ilimitada / ${l.used}` : `${l.quantity} / ${l.used}`}</Field>
             <Field label="Disponíveis">{l.licenseType === 'Site' ? '—' : l.available}</Field>
+            <Field label="Instalações detectadas (inventário)">{l.detectedInstalls}</Field>
             <Field label="Custo anual">{kz(l.annualCost, l.currency)}</Field>
             <Field label="Vigência">{l.startDate || '—'} a {l.endDate || '—'}</Field>
             <Field label="Expira em">{l.daysToExpiry === null ? '—' : l.daysToExpiry < 0 ? `há ${-l.daysToExpiry} dias` : `${l.daysToExpiry} dias`}</Field>
