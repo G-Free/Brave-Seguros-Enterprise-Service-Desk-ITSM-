@@ -380,7 +380,8 @@ export const ProjectsTasksModule: React.FC<{
   user: AuthUser;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, onNotify, onOpenExport }) => {
+  sections?: { value: string; options: Array<{ value: string; label: string }>; onChange: (v: string) => void };
+}> = ({ user, onNotify, onOpenExport, sections}) => {
   const [data, setData] = useState<{ projects: any[]; tasks: any[] }>({ projects: [], tasks: [] });
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
@@ -472,6 +473,7 @@ export const ProjectsTasksModule: React.FC<{
 
   return (
     <ModuleFrame
+      sections={sections}
       title="Project & Task Management"
       description="Gestão de projectos tecnológicos, marcos, dependências, quadro Kanban interactivo, cronograma Gantt e ligação a mudanças/incidentes."
       kpis={[

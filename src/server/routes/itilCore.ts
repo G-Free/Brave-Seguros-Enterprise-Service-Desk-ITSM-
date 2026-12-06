@@ -40,7 +40,7 @@ router.get('/incidents', requireAuth, requirePermission('incident-management', '
   await sendPage(req, res, incidents, desc(incidents.createdAt));
 });
 
-type IncidentInput = {
+export type IncidentInput = {
   title: string;
   description: string;
   severity?: string;
@@ -57,7 +57,7 @@ type IncidentInput = {
  * Creates an incident always linked to a Service Desk ticket: the given ticket
  * (escalation) or a new one, so the Service Desk queue remains the single entry point.
  */
-async function createIncident(body: IncidentInput, user: AuthRequest['authUser'] & {}, ticketId: number | null, origin: string) {
+export async function createIncident(body: IncidentInput, user: Pick<AuthRequest["authUser"] & {}, "id" | "fullName" | "departmentId">, ticketId: number | null, origin: string) {
   const total = (await nextSeq('incidents')) - 1; // concurrency-safe numbering
   const incidentCode = `INC-${new Date().getFullYear()}-${String(total + 15).padStart(3, '0')}`;
   const isMajor = Boolean(body.isMajor);
@@ -438,6 +438,17 @@ router.patch('/changes/:id', validate('PATCH /changes/:id'), requireAuth, requir
 
     if (nextTech === 'Aprovada' && nextBiz === 'Aprovada' && existing.status === 'Avaliação' && !body.status) {
       nextStatus = 'Aprovada';
+    }
+    if (['Concluída', 'Falhada'].includes(existing.status) && body.status && body.status !== existing.status) {
+      return res.status(409).json({ error: 'A mudança já está fechada.' });
+    }
+    if (['Agendada', 'Em Execução'].includes(body.status)) {
+      if (nextTech !== 'Aprovada' || nextBiz !== 'Aprovada') return res.status(409).json({ error: 'A mudança precisa das aprovações técnica e de negócio antes de ser agendada ou executada.' });
+      if (!existing.rollbackPlan?.trim()) return res.status(409).json({ error: 'Registe o plano de reversão antes de agendar ou executar.' });
+      if (existing.changeType !== 'Emergency' && !existing.testPlan?.trim()) return res.status(409).json({ error: 'Registe o plano de testes antes de agendar ou executar.' });
+    }
+    if (body.status === 'Concluída' && (existing.changeType !== 'Emergency' && existing.testStatus !== 'Aprovado em testes')) {
+      return res.status(409).json({ error: 'Feche a mudança em "Testes & fecho": é preciso o resultado dos testes e da implementação.' });
     }
 
     const [updated] = await db

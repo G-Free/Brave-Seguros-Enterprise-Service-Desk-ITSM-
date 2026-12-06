@@ -29,6 +29,11 @@ export async function apiFetch<T = any>(
     try {
       const parsed = await res.json();
       if (parsed?.error) errMsg = parsed.error;
+      // The server now requires a step before anything else (new password or MFA enrolment):
+      // reload so the app shows that screen instead of failing module by module.
+      if (res.status === 403 && (parsed?.code === 'MFA_SETUP_REQUIRED' || parsed?.code === 'PASSWORD_CHANGE_REQUIRED') && typeof window !== 'undefined' && !url.startsWith('/api/auth/')) {
+        window.location.reload();
+      }
     } catch {
       // ignore json parse failure
     }

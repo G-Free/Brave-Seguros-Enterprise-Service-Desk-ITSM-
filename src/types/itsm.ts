@@ -61,6 +61,8 @@ export interface AuthUser {
   status: string;
   mfaEnabled: boolean;
   mustChangePassword?: boolean;
+  privileged?: boolean;
+  mfaSetupRequired?: boolean;
   roleId: number;
   roleCode: string;
   roleName: string;

@@ -18,6 +18,7 @@ import {
   problems,
   requireAuth,
   tickets,
+  hasPermission,
 } from './shared.ts';
 import type { AuthRequest } from './shared.ts';
 
@@ -28,6 +29,10 @@ export const router = Router();
 // ============================================================================
 
 router.get('/reports/overview', requireAuth, async (req: AuthRequest, res) => {
+  const u = req.authUser!;
+  if (u.roleCode !== 'super_admin' && !hasPermission(u.permissions, 'reports-bi', 'view') && !hasPermission(u.permissions, 'executive-dashboard', 'view')) {
+    return res.status(403).json({ error: 'Sem permissão para os relatórios de gestão.' });
+  }
   try {
     const deptFilter = req.query.departmentId ? Number(req.query.departmentId) : null;
     const prioFilter = req.query.priority ? String(req.query.priority) : null;

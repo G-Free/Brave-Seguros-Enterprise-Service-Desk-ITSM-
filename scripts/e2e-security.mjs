@@ -39,7 +39,10 @@ async function upload(path, token, fileName, content, headers = {}) {
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@braveseguros.co.ao';
-const ADMIN_PWD = process.env.ADMIN_PASSWORD || 'Brave#Seguros-Admin-2026';
+// No password lives in the repository: a fresh database gets a random one for this run.
+const ADMIN_PWD = process.env.ADMIN_PASSWORD || `Adm#${crypto.randomBytes(12).toString('base64url')}9a`;
+let ADMIN_MFA = process.env.ADMIN_MFA_SECRET || '';
+const usedAdminCodes = new Set();
 let pass = 0, fail = 0;
 const check = (name, cond, extra = '') => {
   if (cond) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.log(`  ✗ ${name} ${extra}`); }
@@ -60,14 +63,27 @@ async function api(path, { method = 'GET', token, body, raw, headers = {} } = {}
 }
 // RFC 6238 helper for MFA test
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-function totp(secret) {
+function totp(secret, offset = 0) {
   let bits = 0, val = 0; const out = [];
   for (const c of secret) { val = (val << 5) | B32.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } }
-  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offset));
   const h = crypto.createHmac('sha1', Buffer.from(out)).update(msg).digest(); const o = h[19] & 15;
   return ((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).toString().padStart(6, '0');
 }
 
+// Each MFA code is single-use: hand out a fresh one (the server accepts the previous, current and next step).
+async function adminCode() {
+  for (;;) {
+    for (const off of [0, 1, -1]) {
+      const c = totp(ADMIN_MFA, off);
+      if (!usedAdminCodes.has(c)) { usedAdminCodes.add(c); return c; }
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+async function adminLogin() {
+  return (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD, mfaCode: await adminCode() } })).json?.token;
+}
 console.log(`E2E against ${BASE}`);
 console.log('[Plataforma]');
 const hl = await api('/api/health');
@@ -76,7 +92,7 @@ const st = await api('/api/auth/status');
 check('demo desactivado em produção', st.json?.demoProfilesAllowed === false && st.json?.demoProfiles?.length === 0);
 check('demo-login bloqueado', (await api('/api/auth/demo-login', { method: 'POST', body: { userId: 1 } })).status === 403);
 check('JSON malformado → 400', (await api('/api/auth/login', { method: 'POST', raw: '{bad' })).status === 400);
-check('endpoint inexistente → 404 JSON', (await api('/api/nao-existe')).status === 404);
+check('endpoint inexistente sem sessão → 401 (autenticação primeiro)', (await api('/api/nao-existe')).status === 401);
 check('Cache-Control no-store na API', (await api('/api/health')).headers.get('cache-control') === 'no-store');
 
 console.log('[Bootstrap & autenticação]');
@@ -88,8 +104,29 @@ if (st.json?.hasPasswordConfigured === false) {
   admin = bs.json?.token;
   check('bootstrap repetido → 409', (await api('/api/auth/bootstrap-admin', { method: 'POST', body: { email: 'x@y.ao', password: ADMIN_PWD, setupToken: process.env.BOOTSTRAP_TOKEN } })).status === 409);
 } else {
-  admin = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+  admin = await adminLogin();
 }
+console.log('[MFA obrigatório para administração]');
+const meMfa = await api('/api/auth/me', { token: admin });
+if (!ADMIN_MFA) {
+  check('admin sem MFA: sessão marcada para configurar MFA', meMfa.json?.user?.mfaSetupRequired === true && meMfa.json?.user?.privileged === true);
+  const blockedMfa = await api('/api/lookups', { token: admin });
+  check('admin sem MFA: resto da plataforma bloqueado', blockedMfa.status === 403 && blockedMfa.json?.code === 'MFA_SETUP_REQUIRED');
+  const setupA = await api('/api/auth/mfa/setup', { method: 'POST', token: admin, body: {} });
+  ADMIN_MFA = setupA.json?.secret;
+  const confA = await api('/api/auth/mfa/confirm', { method: 'POST', token: admin, body: { code: await adminCode() } });
+  check('admin activa MFA e fica desbloqueado', confA.status === 200 && (await api('/api/lookups', { token: admin })).status === 200);
+}
+// Hand the admin MFA secret (and the codes already spent) to the attack simulation that runs next.
+const fsMod = await import('node:fs');
+const saveState = () => process.env.E2E_STATE_FILE && fsMod.writeFileSync(process.env.E2E_STATE_FILE, JSON.stringify({ mfa: ADMIN_MFA, used: [...usedAdminCodes] }), { mode: 0o600 });
+saveState();
+process.on('exit', saveState);
+check('admin não pode desactivar o MFA', (await api('/api/auth/mfa/disable', { method: 'POST', token: admin, body: { code: await adminCode() } })).status === 409);
+const noCode = await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } });
+check('login do admin exige código MFA', noCode.json?.mfaRequired === true && !noCode.json?.token);
+check('endpoint inexistente com sessão → 404 JSON', (await api('/api/nao-existe', { token: admin })).status === 404);
+check('pedido anónimo é recusado antes da validação (401, não 400)', (await api('/api/tickets', { method: 'POST', body: { title: 1 } })).status === 401);
 const me = await api('/api/auth/me', { token: admin });
 check('admin autenticado como super_admin', me.json?.user?.roleCode === 'super_admin');
 const bad1 = await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: 'errada' } });
@@ -178,8 +215,10 @@ check('MFA confirm com código errado → 400', (await api('/api/auth/mfa/confir
 check('MFA confirm com código válido', (await api('/api/auth/mfa/confirm', { method: 'POST', token: emp, body: { code: totp(setup.json.secret) } })).status === 200);
 const l1 = await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: empPwd } });
 check('login exige MFA', l1.json?.mfaRequired === true && !l1.json?.token);
-const l2 = await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: empPwd, mfaCode: totp(setup.json.secret) } });
+const usedCode = totp(setup.json.secret);
+const l2 = await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: empPwd, mfaCode: usedCode } });
 check('login com MFA válido', Boolean(l2.json?.token));
+check('código MFA não pode ser reutilizado', (await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: empPwd, mfaCode: usedCode } })).status === 401);
 const pw = await api('/api/auth/preferences', { method: 'PATCH', token: l2.json.token, body: { newPassword: 'Nova#Senha2026x', currentPassword: 'errada' } });
 check('mudar palavra-passe exige a actual', pw.status === 400);
 await api('/api/auth/logout', { method: 'POST', token: l2.json.token });
@@ -187,7 +226,7 @@ check('token revogado após logout', (await api('/api/auth/me', { token: l2.json
 check('outras sessões também revogadas', (await api('/api/auth/me', { token: emp })).status === 401);
 
 console.log('[Sessão em cookie HttpOnly & CSRF]');
-const ck = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PWD }) });
+const ck = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PWD, mfaCode: await adminCode() }) });
 const setCookie = ck.headers.get('set-cookie') || '';
 const ckBody = await ck.json();
 check('login de browser define cookie HttpOnly SameSite=Strict', /bs_session=bs_/.test(setCookie) && /HttpOnly/i.test(setCookie) && /SameSite=Strict/i.test(setCookie));
@@ -200,7 +239,7 @@ const csrf2 = await fetch(BASE + '/api/notifications/read-all', { method: 'POST'
 check('escrita por cookie com cabeçalho anti-CSRF → 200', csrf2.status === 200);
 
 console.log('[Validação Zod, paginação, numeração, cabeçalhos]');
-const adm2 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+const adm2 = await adminLogin();
 check('tipo inválido rejeitado (title objecto) → 400', (await api('/api/tickets', { method: 'POST', token: adm2, body: { title: { $ne: 1 }, description: 'x', category: 'y' } })).status === 400);
 check('email inválido rejeitado → 400', (await api('/api/users', { method: 'POST', token: adm2, body: { email: 'nao-email', fullName: 'X Y', roleId: 1 } })).status === 400);
 const ml = await api('/api/users', { method: 'POST', token: adm2, body: { email: `mass.${stamp}@brave.co.ao`, fullName: 'Mass Assign', roleId: role('employee').id, tokenVersion: 99, passwordHash: 'x', status: 'Activo' } });
@@ -222,7 +261,7 @@ for (let i = 0; i < 11; i++) last = await api('/api/auth/login', { method: 'POST
 check('rate limit partilhado por conta (11.º pedido → 429)', last.status === 429, String(last.status));
 
 console.log('[Módulo Utilizadores & Acessos]');
-const adm3 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+const adm3 = await adminLogin();
 const u1Email = `novo.${stamp}@brave.co.ao`;
 const u1 = await api('/api/users', { method: 'POST', token: adm3, body: { email: u1Email, fullName: 'Novo Colaborador', roleId: role('employee').id } });
 check('criação sem palavra-passe gera temporária forte', u1.status === 201 && /^Bs.{14}$/.test(u1.json?.temporaryPassword || '') && u1.json?.mustChangePassword === true);
@@ -265,7 +304,7 @@ check('remove perfil sem utilizadores', (await api(`/api/roles/${cr.json.id}`, {
 check('perfil de sistema não removível', (await api(`/api/roles/${role('employee').id}`, { method: 'DELETE', token: adm3 })).status === 400);
 
 console.log('[Documentos: fichas, comprovativos e evidências]');
-const adm4 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+const adm4 = await adminLogin();
 const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 const tA = await api('/api/tickets', { method: 'POST', token: adm4, body: { title: 'Pedido com ficha', description: 'x', category: 'Acessos' } });
 const up1 = await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}&category=${encodeURIComponent('Ficha assinada')}`, adm4, 'Ficha assinada.pdf', pdf);
@@ -395,7 +434,11 @@ check('colaborador sem acesso à formação', (await api('/api/trainings', { tok
 console.log('[Políticas & normativos, ticket como entrada única]');
 const redEmail = `redactor.${stamp}@brave.co.ao`;
 await api('/api/users', { method: 'POST', token: adm4, body: { email: redEmail, fullName: 'Redactor GRC', roleId: role('sec_manager').id, initialPassword: tempPwd } });
-const red = await firstLogin(redEmail, tempPwd, empPwd);
+const red0 = await firstLogin(redEmail, tempPwd, empPwd);
+check('perfil de segurança sem MFA fica bloqueado', (await api('/api/policies', { token: red0 })).json?.code === 'MFA_SETUP_REQUIRED');
+const redSetup = await api('/api/auth/mfa/setup', { method: 'POST', token: red0, body: {} });
+await api('/api/auth/mfa/confirm', { method: 'POST', token: red0, body: { code: totp(redSetup.json.secret) } });
+const red = red0;
 const pol = await api('/api/policies', { method: 'POST', token: red, body: { docType: 'Política', title: 'Política de Teste e2e', content: '# Objectivo\nTeste.', audience: 'Todos', requiresAck: true } });
 check('cria política em rascunho', pol.status === 201 && pol.json?.status === 'Rascunho' && /^POL-\d{4}-\d{3}$/.test(pol.json?.code || ''), JSON.stringify(pol.json));
 check('colaborador não gere normativos', (await api('/api/policies', { method: 'POST', token: colabTok, body: { title: 'x x x' } })).status === 403);
@@ -490,6 +533,184 @@ check('colaborador não cria regras', (await api('/api/routing-rules', { method:
 const dosLc = await api(`/api/tickets/${pt.json.id}/dossier`, { token: adm4 });
 check('dossiê: reaberturas contadas e confirmação do requerente', dosLc.json?.ticket?.reopenCount === 1 && Boolean(dosLc.json?.ticket?.requesterConfirmedAt) && dosLc.json?.lifecycle?.length === 6);
 check('admin apaga regra', (await api(`/api/routing-rules/${nr.json.id}`, { method: 'DELETE', token: adm4 })).status === 200);
+
+// ── Suite ITSM: SLA proactivo, recorrência, eventos, mudanças, pedidos multi-tarefa, licenças, finanças, GRC, projectos
+const yr = new Date().getFullYear();
+const tdy = new Date().toISOString().slice(0, 10);
+const plusDays = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+
+// SLA em risco e execução das automatismos
+const atRisk = await api('/api/sla/at-risk', { token: adm4 });
+check('SLA: lista de tickets em risco', atRisk.status === 200 && Array.isArray(atRisk.json?.rows) && typeof atRisk.json?.totals?.breached === 'number');
+check('SLA: colaborador sem acesso à lista em risco', (await api('/api/sla/at-risk', { token: colabTok })).status === 403);
+const auto = await api('/api/automation/run', { method: 'POST', token: adm4 });
+check('automatismos: escalonamento SLA, fecho, recorrência e renovações', auto.status === 200 && auto.json?.sla && 'renewalAlerts' in auto.json, JSON.stringify(auto.json));
+
+// Incidentes recorrentes → problema
+const rec = [];
+for (let i = 0; i < 3; i++) {
+  const t = await api('/api/tickets', { method: 'POST', token: adm4, body: { title: `Impressora rede piso ${i + 2} sem imprimir spooler`, description: 'Spooler pára e a impressora de rede deixa de imprimir', category: 'Equipamentos', impact: 'Baixo', urgency: 'Média', type: 'Incidente' } });
+  rec.push(t.json.id);
+}
+const recur = await api('/api/problems/recurrence', { token: adm4 });
+const cl = recur.json?.find((c) => rec.every((rid) => c.tickets.some((t) => t.id === rid)));
+check('recorrência: três incidentes semelhantes agrupados', Boolean(cl), JSON.stringify(recur.json)?.slice(0, 300));
+const prb = await api('/api/problems/from-recurrence', { method: 'POST', token: adm4, body: { ticketIds: rec } });
+check('recorrência: problema aberto e incidentes ligados', prb.status === 201 && prb.json?.linkedIncidentIds?.length === 3, JSON.stringify(prb.json));
+check('recorrência: incidentes ligados saem da lista', !(await api('/api/problems/recurrence', { token: adm4 })).json?.some((c) => c.tickets.some((t) => rec.includes(t.id))));
+
+// Gestão de eventos
+const ev1 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'Zabbix', node: 'SRV-CORE-DB01', severity: 'Crítico', message: 'Disco /data a 98% de ocupação' } });
+check('eventos: crítico cria incidente automaticamente', ev1.status === 201 && ev1.json?.action === 'Criar incidente' && Boolean(ev1.json?.event?.ticketId) && Boolean(ev1.json?.event?.incidentId), JSON.stringify(ev1.json));
+const ev2 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'Zabbix', node: 'SRV-CORE-DB01', severity: 'Crítico', message: 'Disco /data a 99% de ocupação' } });
+check('eventos: repetição é deduplicada (sem novo ticket)', ev2.json?.outcome === 'deduplicated' && ev2.json?.event?.occurrences === 2 && ev2.json?.event?.ticketId === ev1.json.event.ticketId, JSON.stringify(ev2.json));
+const ev3 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'Zabbix', node: 'SRV-CORE-DB01', severity: 'Maior', message: 'Latência de I/O elevada' } });
+check('eventos: alerta do mesmo nó correlaciona com o ticket aberto', ev3.json?.correlated === true && ev3.json?.event?.ticketId === ev1.json.event.ticketId, JSON.stringify(ev3.json));
+const ev4 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'PRTG', node: 'SW-AGENCIA-07', severity: 'Aviso', message: 'CPU a 80%' } });
+check('eventos: aviso só regista', ev4.json?.action === 'Apenas registar' && !ev4.json?.event?.ticketId);
+const ok1 = await api('/api/events', { method: 'POST', token: adm4, body: { source: 'Zabbix', node: 'SRV-CORE-DB01', severity: 'Crítico', message: 'Disco /data a 97% de ocupação', state: 'ok' } });
+check('eventos: recuperação fecha o evento', ok1.json?.outcome === 'resolved');
+check('eventos: ingestão sem chave recusada', (await api('/api/events/ingest', { method: 'POST', body: { node: 'x', message: 'teste alerta' } })).status === 401);
+const key = await api('/api/events/ingest-key', { method: 'POST', token: adm4 });
+check('eventos: chave de integração gerada', key.status === 200 && /^evk_/.test(key.json?.key || ''));
+const ing = await api('/api/events/ingest', { method: 'POST', headers: { 'X-Event-Key': key.json.key }, body: { events: [{ source: 'Azure Monitor', node: 'APP-PORTAL-MED', severity: 'Maior', message: 'HTTP 502 acima do limiar' }] } });
+check('eventos: ingestão com chave cria incidente', ing.status === 202 && ing.json?.results?.[0]?.outcome === 'created' && Boolean(ing.json.results[0].ticketId), JSON.stringify(ing.json));
+check('eventos: colaborador não vê eventos', (await api('/api/events', { token: colabTok })).status === 403);
+const er = await api('/api/event-rules', { method: 'POST', token: adm4, body: { name: 'Regra e2e eventos', sortOrder: 1, action: 'Ignorar', matchText: 'teste-e2e-ignorar' } });
+check('eventos: regra configurável', er.status === 201);
+const ev5 = await api('/api/events', { method: 'POST', token: adm4, body: { node: 'X', severity: 'Crítico', message: 'teste-e2e-ignorar alerta' } });
+check('eventos: regra "Ignorar" aplicada', ev5.json?.event?.status === 'Ignorado' && !ev5.json?.event?.ticketId);
+
+// Mudanças: plano de testes, resultados e fecho com reversão
+const chg = await api('/api/changes', { method: 'POST', token: adm4, body: { title: 'Upgrade e2e motor BD', description: 'Upgrade de versão', implementationPlan: 'Passos de upgrade', rollbackPlan: 'Restaurar snapshot', scheduledStart: plusDays(3), scheduledEnd: plusDays(3), maintenanceWindow: 'Domingo 02:00', changeType: 'Normal' } });
+const cid = chg.json?.id;
+await api(`/api/changes/${cid}`, { method: 'PATCH', token: adm4, body: { technicalApproval: 'Aprovada', businessApproval: 'Aprovada', cabStatus: 'Aprovado CAB' } });
+check('mudanças: não agenda sem plano de testes', (await api(`/api/changes/${cid}`, { method: 'PATCH', token: adm4, body: { status: 'Agendada' } })).status === 409);
+check('mudanças: não fecha sem testes aprovados', (await api(`/api/changes/${cid}/close`, { method: 'POST', token: adm4, body: { implementationOutcome: 'Sucesso', postValidation: 'Serviço validado pelos utilizadores' } })).status === 409);
+check('mudanças: resultado exige plano e resultados', (await api(`/api/changes/${cid}/testing`, { method: 'PATCH', token: adm4, body: { testStatus: 'Aprovado em testes' } })).status === 400);
+const tst = await api(`/api/changes/${cid}/testing`, { method: 'PATCH', token: adm4, body: { testPlan: 'Testes de regressão em homologação', testResults: 'Todos os 42 casos passaram', testStatus: 'Aprovado em testes' } });
+check('mudanças: testes aprovados registados', tst.json?.testStatus === 'Aprovado em testes');
+check('mudanças: agenda depois dos testes', (await api(`/api/changes/${cid}`, { method: 'PATCH', token: adm4, body: { status: 'Agendada' } })).json?.status === 'Agendada');
+check('mudanças: revertida exige reversão executada', (await api(`/api/changes/${cid}/close`, { method: 'POST', token: adm4, body: { implementationOutcome: 'Revertida', postValidation: 'Erros após o upgrade', rollbackNotes: 'Snapshot restaurado' } })).status === 400);
+const cls2 = await api(`/api/changes/${cid}/close`, { method: 'POST', token: adm4, body: { implementationOutcome: 'Revertida', postValidation: 'Erros após o upgrade no módulo de sinistros', rollbackExecuted: true, rollbackNotes: 'Snapshot restaurado às 03:10, serviço normal' } });
+check('mudanças: fecho revertida → Falhada', cls2.status === 200 && cls2.json?.status === 'Falhada' && cls2.json?.rollbackExecuted === true, JSON.stringify(cls2.json));
+
+// Pedidos multi-tarefa com aprovação por centro de custo
+const cat = await api('/api/service-catalog', { token: adm4 });
+const hw = (cat.json?.rows || cat.json || []).find((s) => s.code === 'SRV-HW-07');
+const sr = await api('/api/service-requests', { method: 'POST', token: colabTok, body: { requestType: 'Novo portátil para analista', catalogItemId: hw?.id } });
+check('pedidos: tarefas do catálogo criadas e custo pendente', sr.status === 201 && sr.json?.costApprovalStatus === 'Pendente', JSON.stringify(sr.json));
+const ful = await api(`/api/service-requests/${sr.json.id}/fulfilment`, { token: adm4 });
+check('pedidos: três tarefas sequenciais', ful.json?.tasks?.length === 3 && ful.json.tasks.every((t) => t.dependsOnPrevious));
+check('pedidos: requerente não aprova o próprio custo', (await api(`/api/service-requests/${sr.json.id}/cost-approval`, { method: 'POST', token: colabTok, body: { decision: 'Aprovada' } })).status === 403);
+await api(`/api/service-requests/${sr.json.id}`, { method: 'PATCH', token: adm4, body: { approvalStatus: 'Aprovado' } });
+const [t1, t2, t3] = ful.json.tasks;
+check('pedidos: não executa com custo pendente', (await api(`/api/request-tasks/${t1.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em curso' } })).status === 409);
+check('pedidos: aprovação do custo pelo aprovador financeiro', (await api(`/api/service-requests/${sr.json.id}/cost-approval`, { method: 'POST', token: adm4, body: { decision: 'Aprovada', note: 'Dentro do orçamento' } })).json?.costApprovalStatus === 'Aprovada');
+check('pedidos: tarefa 2 bloqueada pela tarefa 1', (await api(`/api/request-tasks/${t2.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em curso' } })).status === 409);
+check('pedidos: não conclui o pedido com tarefas abertas', (await api(`/api/service-requests/${sr.json.id}`, { method: 'PATCH', token: adm4, body: { fulfillmentStatus: 'Concluído' } })).status === 409);
+await api(`/api/request-tasks/${t1.id}`, { method: 'PATCH', token: adm4, body: { status: 'Concluída' } });
+await api(`/api/request-tasks/${t2.id}`, { method: 'PATCH', token: adm4, body: { status: 'Concluída' } });
+const lastTask = await api(`/api/request-tasks/${t3.id}`, { method: 'PATCH', token: adm4, body: { status: 'Concluída' } });
+check('pedidos: última tarefa conclui o pedido e resolve o ticket', lastTask.json?.requestCompleted === true);
+const srAfter = await api(`/api/service-requests/${sr.json.id}/fulfilment`, { token: adm4 });
+check('pedidos: estado Concluído', srAfter.json?.request?.fulfillmentStatus === 'Concluído');
+
+// Licenças de software
+const lics = await api('/api/licenses', { token: adm4 });
+check('licenças: lista com conformidade e expiração', lics.status === 200 && lics.json?.length >= 3 && 'compliance' in lics.json[0]);
+const lic = await api('/api/licenses', { method: 'POST', token: adm4, body: { name: 'Licença e2e por dispositivo', licenseType: 'Por dispositivo', quantity: 1, unitCost: 1000, endDate: plusDays(20), renewalAlertDays: 30 } });
+check('licenças: criada com estado "A expirar"', lic.status === 201);
+check('licenças: por dispositivo exige activo', (await api(`/api/licenses/${lic.json.id}/assignments`, { method: 'POST', token: adm4, body: { userId: 1 } })).status === 400);
+check('licenças: associada a activo', (await api(`/api/licenses/${lic.json.id}/assignments`, { method: 'POST', token: adm4, body: { assetId: 1 } })).status === 201);
+check('licenças: sem direitos disponíveis bloqueia', (await api(`/api/licenses/${lic.json.id}/assignments`, { method: 'POST', token: adm4, body: { assetId: 2 } })).status === 409);
+const licD = await api(`/api/licenses/${lic.json.id}`, { token: adm4 });
+check('licenças: detalhe com utilização e estado', licD.json?.license?.used === 1 && licD.json?.license?.status === 'A expirar' && licD.json?.license?.compliance === 'No limite');
+check('licenças: activo mostra licenças instaladas', (await api('/api/assets/1/licenses', { token: adm4 })).json?.some((x) => x.licenseId === lic.json.id));
+
+// Finanças: orçamento, ordem de compra com segregação, investimento, custo por serviço
+const bud = await api(`/api/budgets?year=${yr}`, { token: adm4 });
+check('orçamento: rubricas do ano com execução', bud.status === 200 && bud.json?.rows?.length >= 4 && 'available' in bud.json.rows[0]);
+const capexB = bud.json.rows.find((b) => b.recordType === 'CAPEX' && b.category === 'Infra-estrutura');
+const po = await api('/api/purchase-orders', { method: 'POST', token: adm4, body: { title: 'Servidores e2e', budgetId: capexB.id, lines: [{ description: 'Servidor rack 2U', quantity: 2, unitPrice: 4500000, createAsset: true, assetCategory: 'Servidor' }], submit: true } });
+check('compras: ordem submetida com total calculado', po.status === 201 && Number(po.json?.totalAmount) === 9000000 && po.json?.status === 'Pendente aprovação');
+const big = await api('/api/purchase-orders', { method: 'POST', token: adm4, body: { title: 'Compra acima do orçamento e2e', budgetId: capexB.id, lines: [{ description: 'Datacenter', quantity: 1, unitPrice: 999999999 }], submit: true } });
+check('compras: aprovação bloqueada por orçamento insuficiente', (await api(`/api/purchase-orders/${big.json.id}/approve`, { method: 'POST', token: adm4 })).status === 409);
+check('compras: rejeição exige motivo', (await api(`/api/purchase-orders/${big.json.id}/reject`, { method: 'POST', token: adm4 })).status === 400);
+check('compras: aprovada', (await api(`/api/purchase-orders/${po.json.id}/approve`, { method: 'POST', token: adm4 })).json?.status === 'Aprovada');
+const bud2 = await api(`/api/budgets?year=${yr}`, { token: adm4 });
+check('orçamento: valor comprometido reflecte a ordem aprovada', bud2.json.rows.find((b) => b.id === capexB.id)?.committed === 9000000);
+check('compras: não recebe antes de encomendar', (await api(`/api/purchase-orders/${po.json.id}/receive`, { method: 'POST', token: adm4 })).status === 409);
+await api(`/api/purchase-orders/${po.json.id}/order`, { method: 'POST', token: adm4 });
+const rcv = await api(`/api/purchase-orders/${po.json.id}/receive`, { method: 'POST', token: adm4, body: { invoiceRef: 'FT 2026/123' } });
+check('compras: recepção regista custo e cria activos', rcv.json?.status === 'Recebida' && /^FIN-/.test(rcv.json?.financialRecordRef || '') && rcv.json?.assetsCreated?.length === 2, JSON.stringify(rcv.json));
+const bud3 = await api(`/api/budgets?year=${yr}`, { token: adm4 });
+const b3 = bud3.json.rows.find((b) => b.id === capexB.id);
+check('orçamento: custo real após recepção', b3?.actual >= 9000000 && b3?.committed === 0);
+const invS = await api('/api/investments', { method: 'POST', token: adm4, body: { title: 'Migração para cloud e2e', capex: 100000000, annualOpex: 10000000, annualBenefit: 60000000, years: 5, discountRate: 15 } });
+check('investimentos: VAL, TIR, ROI e payback calculados', invS.status === 201 && invS.json?.npv > 0 && invS.json?.paybackYears === 2 && invS.json?.irrPct > 15 && invS.json?.recommendation === 'Viável', JSON.stringify(invS.json));
+const ca = await api(`/api/financial/cost-analysis?year=${yr}`, { token: adm4 });
+check('custos: por serviço e por departamento', ca.status === 200 && Array.isArray(ca.json?.byService) && ca.json.byService.some((s) => s.licenses > 0) && Array.isArray(ca.json?.byDepartment));
+check('custos: colaborador sem acesso', (await api('/api/financial/cost-analysis', { token: colabTok })).status === 403);
+
+// GRC: controlos, testes, risco residual, obrigações
+const ctls = await api('/api/controls', { token: adm4 });
+check('GRC: biblioteca de controlos ligada a riscos', ctls.json?.length >= 4 && ctls.json.some((c) => c.riskIds.length));
+const ctl = await api('/api/controls', { method: 'POST', token: adm4, body: { name: 'Controlo e2e de backups', controlType: 'Correctivo', frequency: 'Mensal', ownerName: 'Equipa de Backups', riskIds: [ctls.json[0].riskIds[0]] } });
+check('GRC: controlo criado com próximo teste', ctl.status === 201 && Boolean(ctl.json?.nextTestDue));
+check('GRC: teste ineficaz exige plano de acção', (await api(`/api/controls/${ctl.json.id}/tests`, { method: 'POST', token: adm4, body: { testDate: tdy, result: 'Ineficaz' } })).status === 400);
+const ctS = await api(`/api/controls/${ctl.json.id}/tests`, { method: 'POST', token: adm4, body: { testDate: tdy, method: 'Reexecução', sampleSize: 25, exceptions: 0, result: 'Eficaz', evidenceRef: 'EV-BCK-001' } });
+check('GRC: teste registado', ctS.status === 201);
+const ctlD = await api(`/api/controls/${ctl.json.id}`, { token: adm4 });
+check('GRC: eficácia operacional e próximo teste actualizados', ctlD.json?.control?.operatingEffectiveness === 'Eficaz' && ctlD.json?.control?.nextTestDue > tdy);
+const resid = await api('/api/risks/residual', { token: adm4 });
+const rr = resid.json?.find((r) => r.controls.length);
+check('GRC: risco inerente vs residual sugerido', Boolean(rr) && rr.suggested.score <= rr.inherent.score);
+check('GRC: residual acima do inerente rejeitado', (await api(`/api/risks/${rr.id}/residual`, { method: 'PATCH', token: adm4, body: { residualLikelihood: 5, residualImpact: 5 } })).status === 400 || rr.inherent.score === 25);
+check('GRC: residual registado', (await api(`/api/risks/${rr.id}/residual`, { method: 'PATCH', token: adm4, body: { residualLikelihood: 1, residualImpact: 2, treatment: 'Mitigar' } })).status === 200);
+const obs = await api('/api/obligations', { token: adm4 });
+check('GRC: obrigações com prazo', obs.json?.length >= 3 && 'daysToDue' in obs.json[0]);
+const semi = obs.json.find((o) => o.frequency === 'Semestral');
+const done = await api(`/api/obligations/${semi.id}/complete`, { method: 'POST', token: adm4, body: { completedAt: tdy, evidenceRef: 'Relatório teste BCP' } });
+check('GRC: cumprimento com evidência reagenda o prazo', done.status === 200 && done.json?.nextDueDate > semi.nextDueDate && done.json?.lastCompletedAt === tdy);
+check('GRC: resumo de conformidade', (await api('/api/grc/summary', { token: adm4 })).json?.controls?.total >= 5);
+
+// Projectos: dependências, custos, riscos, saúde
+const prj = await api('/api/projects', { method: 'POST', token: adm4, body: { name: 'Projecto e2e de migração', objective: 'Migrar o core', startDate: tdy, endDate: plusDays(90), budget: '20000000' } });
+const pid = prj.json.id;
+const ta = await api(`/api/projects/${pid}/plan-tasks`, { method: 'POST', token: adm4, body: { title: 'Análise', startDate: tdy, dueDate: plusDays(10) } });
+check('projectos: dependência não pode começar antes da anterior terminar', (await api(`/api/projects/${pid}/plan-tasks`, { method: 'POST', token: adm4, body: { title: 'Construção', startDate: plusDays(5), dueDate: plusDays(40), dependsOnTaskId: ta.json.id } })).status === 400);
+const tb = await api(`/api/projects/${pid}/plan-tasks`, { method: 'POST', token: adm4, body: { title: 'Construção', startDate: plusDays(11), dueDate: plusDays(40), dependsOnTaskId: ta.json.id } });
+const mile = await api(`/api/projects/${pid}/plan-tasks`, { method: 'POST', token: adm4, body: { title: 'Go-live', startDate: plusDays(41), dueDate: plusDays(41), isMilestone: true, dependsOnTaskId: tb.json.id } });
+check('projectos: marco criado', mile.status === 201 && mile.json?.isMilestone === true);
+check('projectos: tarefa bloqueada pela dependência', (await api(`/api/project-tasks/${tb.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em Progresso' } })).status === 409);
+check('projectos: ciclo de dependências rejeitado', (await api(`/api/project-tasks/${ta.json.id}`, { method: 'PATCH', token: adm4, body: { dependsOnTaskId: mile.json.id } })).status === 400);
+check('projectos: rota antiga também respeita dependências', (await api(`/api/tasks/${tb.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em Progresso' } })).status === 409);
+const doneA = await api(`/api/project-tasks/${ta.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Concluído' } });
+check('projectos: progresso ponderado pela duração', doneA.json?.projectProgress > 0 && doneA.json?.projectProgress < 50, JSON.stringify(doneA.json));
+check('projectos: depois da dependência a tarefa avança', (await api(`/api/project-tasks/${tb.json.id}`, { method: 'PATCH', token: adm4, body: { status: 'Em Progresso' } })).status === 200);
+check('projectos: não apaga tarefa com dependentes', (await api(`/api/project-tasks/${tb.json.id}`, { method: 'DELETE', token: adm4 })).status === 409);
+await api(`/api/projects/${pid}/costs`, { method: 'POST', token: adm4, body: { description: 'Consultoria', category: 'Serviços', plannedAmount: 8000000, actualAmount: 9000000, costDate: tdy } });
+await api(`/api/projects/${pid}/risks`, { method: 'POST', token: adm4, body: { title: 'Atraso do fornecedor', probability: 4, impact: 4, mitigation: 'Penalizações contratuais' } });
+const ws = await api(`/api/projects/${pid}/workspace`, { token: adm4 });
+check('projectos: painel com custos, riscos e saúde', ws.status === 200 && ws.json?.metrics?.actualCost === 9000000 && ws.json?.metrics?.openRisks === 1 && ['Verde', 'Amarelo', 'Vermelho'].includes(ws.json?.metrics?.health), JSON.stringify(ws.json?.metrics));
+check('projectos: não conclui com tarefas abertas', (await api(`/api/projects/${pid}`, { method: 'PATCH', token: adm4, body: { status: 'Concluído' } })).status === 409);
+
+// ── Correcções da auditoria de segurança
+check('relatórios de gestão vedados a colaborador', (await api('/api/reports/overview', { token: colabTok })).status === 403);
+check('relatórios de gestão acessíveis ao admin', (await api('/api/reports/overview', { token: adm4 })).status === 200);
+const lkC = await api('/api/lookups', { token: colabTok });
+check('tabelas auxiliares sem matriz de permissões para colaborador', lkC.status === 200 && lkC.json.roles.every((r) => !('permissionsJson' in r)));
+check('tabelas auxiliares com matriz para o admin', (await api('/api/lookups', { token: adm4 })).json.roles.some((r) => 'permissionsJson' in r));
+const blkEmail = `blk.${stamp}@brave.co.ao`;
+const blkU = await api('/api/users', { method: 'POST', token: adm4, body: { email: blkEmail, fullName: 'Conta Bloqueada', roleId: role('employee').id, initialPassword: tempPwd } });
+await api(`/api/users/${blkU.json?.id}`, { method: 'PATCH', token: adm4, body: { status: 'Bloqueado' } });
+const blkWrong = await api('/api/auth/login', { method: 'POST', body: { email: blkEmail, password: 'Errada#123456' } });
+const noUser = await api('/api/auth/login', { method: 'POST', body: { email: `ninguem.${stamp}@brave.co.ao`, password: 'Errada#123456' } });
+check('estado da conta não é revelado sem a palavra-passe certa', blkWrong.status === noUser.status && blkWrong.json?.error === noUser.json?.error, JSON.stringify(blkWrong.json));
+check('conta bloqueada com palavra-passe certa continua recusada', (await api('/api/auth/login', { method: 'POST', body: { email: blkEmail, password: tempPwd } })).status === 403);
+const anonUp2 = await fetch(`${BASE}/api/attachments?entityType=ticket&entityId=1`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: Buffer.alloc(1024) });
+check('upload sem sessão recusado', anonUp2.status === 401);
 
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

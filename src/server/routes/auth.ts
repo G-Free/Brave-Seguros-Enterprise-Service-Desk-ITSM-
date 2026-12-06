@@ -32,6 +32,7 @@ import {
   validatePasswordPolicy,
   verifyPassword,
   verifyTotpLikeCode,
+  isPublishedPassword,
   deliverSession,
   clearSessionCookie,
 } from './shared.ts';
@@ -187,12 +188,6 @@ router.post('/auth/login', validate('POST /auth/login'), async (req, res) => {
       return res.status(401).json({ error: GENERIC_FAIL });
     }
 
-    if (user.status !== 'Activo') {
-      return res.status(403).json({
-        error: `Conta no estado "${user.status}". Contacte a Segurança de TI.`,
-      });
-    }
-
     if (user.lockedUntil && new Date(user.lockedUntil).getTime() > Date.now()) {
       const mins = Math.ceil((new Date(user.lockedUntil).getTime() - Date.now()) / 60000);
       return res.status(423).json({
@@ -231,6 +226,13 @@ router.post('/auth/login', validate('POST /auth/login'), async (req, res) => {
       });
     }
 
+    // Account state is revealed only to whoever proves the password (no account enumeration).
+    if (user.status !== 'Activo') {
+      return res.status(403).json({
+        error: `Conta no estado "${user.status}". Contacte a Segurança de TI.`,
+      });
+    }
+
     // MFA Verification
     if (user.mfaEnabled) {
       if (!mfaCode) {
@@ -242,12 +244,23 @@ router.post('/auth/login', validate('POST /auth/login'), async (req, res) => {
       if (!verifyTotpLikeCode(user.mfaSecret, mfaCode)) {
         return res.status(401).json({ error: 'Código MFA inválido ou expirado.' });
       }
+      // One-time: the same code cannot be replayed within its validity window.
+      if (await rateLimitHit(`totp-used:${user.id}:${String(mfaCode).trim()}`, 1, 120_000)) {
+        return res.status(401).json({ error: 'Código MFA já utilizado. Aguarde o próximo código.' });
+      }
     }
 
     await db
       .update(users)
       .set({ failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: new Date() })
       .where(eq(users.id, user.id));
+
+    // A password that was ever published is compromised: force a new one now.
+    if (isPublishedPassword(String(password)) && !user.mustChangePassword) {
+      await db.update(users).set({ mustChangePassword: true }).where(eq(users.id, user.id));
+      user.mustChangePassword = true;
+      await recordAuditLog({ actorId: user.id, actorEmail: user.email, actorRole: 'Sistema', operation: 'PUBLISHED_PASSWORD_DETECTED', entityType: 'User', entityId: String(user.id), result: 'Troca obrigatória' });
+    }
 
     const ttlHours = remember ? 72 : 8;
     const token = await issueSession(user, ttlHours);
@@ -447,6 +460,7 @@ router.post('/auth/mfa/confirm', validate('POST /auth/mfa/confirm'), requireAuth
 
 router.post('/auth/mfa/disable', validate('POST /auth/mfa/disable'), requireAuth, async (req: AuthRequest, res) => {
   const user = req.authUser!;
+  if (user.privileged) return res.status(409).json({ error: 'Perfis de administração não podem desactivar o MFA.' });
   const [row] = await db.select().from(users).where(eq(users.id, user.id));
   if (row?.mfaEnabled && !verifyTotpLikeCode(row.mfaSecret, String(req.body?.code || ''))) {
     return res.status(400).json({ error: 'Código MFA inválido.' });
