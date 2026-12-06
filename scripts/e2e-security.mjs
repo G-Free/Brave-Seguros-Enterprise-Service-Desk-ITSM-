@@ -178,8 +178,10 @@ check('MFA confirm com código errado → 400', (await api('/api/auth/mfa/confir
 check('MFA confirm com código válido', (await api('/api/auth/mfa/confirm', { method: 'POST', token: emp, body: { code: totp(setup.json.secret) } })).status === 200);
 const l1 = await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: empPwd } });
 check('login exige MFA', l1.json?.mfaRequired === true && !l1.json?.token);
-const l2 = await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: empPwd, mfaCode: totp(setup.json.secret) } });
+const usedCode = totp(setup.json.secret);
+const l2 = await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: empPwd, mfaCode: usedCode } });
 check('login com MFA válido', Boolean(l2.json?.token));
+check('código MFA não pode ser reutilizado', (await api('/api/auth/login', { method: 'POST', body: { email: empEmail, password: empPwd, mfaCode: usedCode } })).status === 401);
 const pw = await api('/api/auth/preferences', { method: 'PATCH', token: l2.json.token, body: { newPassword: 'Nova#Senha2026x', currentPassword: 'errada' } });
 check('mudar palavra-passe exige a actual', pw.status === 400);
 await api('/api/auth/logout', { method: 'POST', token: l2.json.token });
@@ -652,6 +654,22 @@ await api(`/api/projects/${pid}/risks`, { method: 'POST', token: adm4, body: { t
 const ws = await api(`/api/projects/${pid}/workspace`, { token: adm4 });
 check('projectos: painel com custos, riscos e saúde', ws.status === 200 && ws.json?.metrics?.actualCost === 9000000 && ws.json?.metrics?.openRisks === 1 && ['Verde', 'Amarelo', 'Vermelho'].includes(ws.json?.metrics?.health), JSON.stringify(ws.json?.metrics));
 check('projectos: não conclui com tarefas abertas', (await api(`/api/projects/${pid}`, { method: 'PATCH', token: adm4, body: { status: 'Concluído' } })).status === 409);
+
+// ── Correcções da auditoria de segurança
+check('relatórios de gestão vedados a colaborador', (await api('/api/reports/overview', { token: colabTok })).status === 403);
+check('relatórios de gestão acessíveis ao admin', (await api('/api/reports/overview', { token: adm4 })).status === 200);
+const lkC = await api('/api/lookups', { token: colabTok });
+check('tabelas auxiliares sem matriz de permissões para colaborador', lkC.status === 200 && lkC.json.roles.every((r) => !('permissionsJson' in r)));
+check('tabelas auxiliares com matriz para o admin', (await api('/api/lookups', { token: adm4 })).json.roles.some((r) => 'permissionsJson' in r));
+const blkEmail = `blk.${stamp}@brave.co.ao`;
+const blkU = await api('/api/users', { method: 'POST', token: adm4, body: { email: blkEmail, fullName: 'Conta Bloqueada', roleId: role('employee').id, initialPassword: tempPwd } });
+await api(`/api/users/${blkU.json?.id}`, { method: 'PATCH', token: adm4, body: { status: 'Bloqueado' } });
+const blkWrong = await api('/api/auth/login', { method: 'POST', body: { email: blkEmail, password: 'Errada#123456' } });
+const noUser = await api('/api/auth/login', { method: 'POST', body: { email: `ninguem.${stamp}@brave.co.ao`, password: 'Errada#123456' } });
+check('estado da conta não é revelado sem a palavra-passe certa', blkWrong.status === noUser.status && blkWrong.json?.error === noUser.json?.error, JSON.stringify(blkWrong.json));
+check('conta bloqueada com palavra-passe certa continua recusada', (await api('/api/auth/login', { method: 'POST', body: { email: blkEmail, password: tempPwd } })).status === 403);
+const anonUp2 = await fetch(`${BASE}/api/attachments?entityType=ticket&entityId=1`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: Buffer.alloc(1024) });
+check('upload sem sessão recusado', anonUp2.status === 401);
 
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

@@ -85,8 +85,8 @@ router.get('/attachments', requireAuth, async (req: AuthRequest, res) => {
 // Binary upload (application/octet-stream). Metadata travels in the query string and X-File-Name.
 router.post(
   '/attachments',
+  requireAuth, // authenticate before buffering up to 4 MB from the client
   express.raw({ type: () => true, limit: MAX_ATTACHMENT_BYTES + 1024 }),
-  requireAuth,
   async (req: AuthRequest, res) => {
     try {
       const user = req.authUser!;

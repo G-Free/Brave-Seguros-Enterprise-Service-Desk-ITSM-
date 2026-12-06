@@ -231,7 +231,7 @@ router.get('/search', requireAuth, async (req: AuthRequest, res) => {
 // 3. REFERENCE DATA (Departments, Teams, Users, Catalog, Assets for Selectors)
 // ============================================================================
 
-router.get('/lookups', requireAuth, async (_req, res) => {
+router.get('/lookups', requireAuth, async (req: AuthRequest, res) => {
   try {
     const [depts, teamRows, userRows, serviceRows, assetRows, slaRows, roleRows] = await Promise.all([
       db.select().from(departments),
@@ -250,7 +250,11 @@ router.get('/lookups', requireAuth, async (_req, res) => {
       db.select().from(slaPolicies),
       db.select().from(roles),
     ]);
-    res.json({ departments: depts, teams: teamRows, users: userRows, services: serviceRows, assets: assetRows, slaPolicies: slaRows, roles: roleRows });
+    // The permission matrix is reconnaissance material: only identity administrators see it.
+    const u = req.authUser!;
+    const seesMatrix = u.roleCode === 'super_admin' || hasPermission(u.permissions, 'user-access', 'view');
+    const safeRoles = seesMatrix ? roleRows : roleRows.map(({ permissionsJson: _p, ...r }) => r);
+    res.json({ departments: depts, teams: teamRows, users: userRows, services: serviceRows, assets: assetRows, slaPolicies: slaRows, roles: safeRoles });
   } catch (err) {
     console.error('Lookups error:', err);
     res.status(500).json({ error: 'Erro ao carregar tabelas auxiliares.' });

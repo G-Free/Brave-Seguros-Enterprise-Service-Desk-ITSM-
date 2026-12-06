@@ -153,7 +153,9 @@ export function exportCorporateExcel(payload: DocumentExportPayload) {
 
 export function exportCorporateCsv(payload: DocumentExportPayload) {
   const escape = (val: string | number) => {
-    const s = String(val ?? '');
+    let s = String(val ?? '');
+    // CSV/formula injection: text starting with = + - @ (or tab/CR) would run as a formula in Excel.
+    if (typeof val !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     if (s.includes(';') || s.includes('"') || s.includes('\n')) {
       return `"${s.replace(/"/g, '""')}"`;
     }

@@ -187,12 +187,6 @@ router.post('/auth/login', validate('POST /auth/login'), async (req, res) => {
       return res.status(401).json({ error: GENERIC_FAIL });
     }
 
-    if (user.status !== 'Activo') {
-      return res.status(403).json({
-        error: `Conta no estado "${user.status}". Contacte a Segurança de TI.`,
-      });
-    }
-
     if (user.lockedUntil && new Date(user.lockedUntil).getTime() > Date.now()) {
       const mins = Math.ceil((new Date(user.lockedUntil).getTime() - Date.now()) / 60000);
       return res.status(423).json({
@@ -231,6 +225,13 @@ router.post('/auth/login', validate('POST /auth/login'), async (req, res) => {
       });
     }
 
+    // Account state is revealed only to whoever proves the password (no account enumeration).
+    if (user.status !== 'Activo') {
+      return res.status(403).json({
+        error: `Conta no estado "${user.status}". Contacte a Segurança de TI.`,
+      });
+    }
+
     // MFA Verification
     if (user.mfaEnabled) {
       if (!mfaCode) {
@@ -241,6 +242,10 @@ router.post('/auth/login', validate('POST /auth/login'), async (req, res) => {
       }
       if (!verifyTotpLikeCode(user.mfaSecret, mfaCode)) {
         return res.status(401).json({ error: 'Código MFA inválido ou expirado.' });
+      }
+      // One-time: the same code cannot be replayed within its validity window.
+      if (await rateLimitHit(`totp-used:${user.id}:${String(mfaCode).trim()}`, 1, 120_000)) {
+        return res.status(401).json({ error: 'Código MFA já utilizado. Aguarde o próximo código.' });
       }
     }
 

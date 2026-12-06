@@ -471,7 +471,7 @@ router.post(
       return res.json({ ...row, financialRecordRef: fin.refCode, assetsCreated: created });
     }
     const [row] = await db.update(purchaseOrders).set(set).where(eq(purchaseOrders.id, pid)).returning();
-    await audit(req, action.toUpperCase(), 'PurchaseOrder', po.code, { status: row.status });
+    await audit(req, action.toUpperCase(), 'PurchaseOrder', po.code, { status: row.status, ...(action === 'approve' && req.body.overrideBudget ? { budgetOverride: true } : {}) });
     res.json(row);
   }
 );

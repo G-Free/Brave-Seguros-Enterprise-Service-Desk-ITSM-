@@ -543,9 +543,10 @@ export async function initFulfilment(r: typeof serviceRequests.$inferSelect, est
 async function canApproveCost(u: AuthenticatedUser, r: typeof serviceRequests.$inferSelect) {
   if (r.requesterId === u.id && !isAdmin(u)) return false;
   if (isAdmin(u) || hasPermission(u.permissions, 'it-financial', 'approve')) return true;
-  if (!r.departmentId) return false;
-  const [d] = await db.select().from(departments).where(eq(departments.id, r.departmentId));
-  return Boolean(d && d.managerName && d.managerName === u.fullName);
+  // Cost-centre approver: must belong to the requesting department AND hold approval rights there.
+  // A matching display name alone is not proof of identity (names are not unique).
+  if (!r.departmentId || u.departmentId !== r.departmentId) return false;
+  return hasPermission(u.permissions, 'service-requests', 'approve');
 }
 
 async function requestTasksView(requestId: number) {
