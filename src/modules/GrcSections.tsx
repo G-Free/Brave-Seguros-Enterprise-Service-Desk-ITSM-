@@ -15,6 +15,7 @@ import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
 import { ChartCard, DonutChartBlock, OverviewGrid, countBy } from '../components/Charts';
 import { Field, SideDrawer, inputCls, labelCls } from '../components/SideDrawer';
 import { Btn, MiniTable, NotifyFn, Panel, Pill, Sections, send, useApi } from '../components/SuiteKit';
+import { complianceTone } from './GrcMonitoringSections';
 
 const effTone = (e: string) => (e === 'Eficaz' ? 'emerald' : e === 'Parcialmente eficaz' ? 'amber' : e === 'Ineficaz' ? 'red' : 'slate');
 const levelTone = (l: string) => (l === 'Crítico' ? 'red' : l === 'Alto' ? 'amber' : l === 'Médio' ? 'indigo' : 'emerald');
@@ -35,10 +36,11 @@ export const ControlsSection: React.FC<{ user: AuthUser; risks: any[]; onNotify:
   const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [f, setF] = useState({ name: '', description: '', framework: 'ISO 27001', domain: 'Controlo de acessos', controlType: 'Preventivo', nature: 'Manual', frequency: 'Trimestral', ownerName: '', designEffectiveness: 'Não avaliado', riskIds: [] as number[] });
+  const [f, setF] = useState({ name: '', description: '', framework: 'ISO 27001', domain: 'Controlo de acessos', process: '', criticality: 'Média', controlType: 'Preventivo', nature: 'Manual', frequency: 'Trimestral', ownerName: '', designEffectiveness: 'Não avaliado', riskIds: [] as number[] });
   const active = rows.filter((r) => r.status === 'Activo');
   const overdue = active.filter((r) => r.testOverdue);
-  const ineffective = active.filter((r) => r.operatingEffectiveness === 'Ineficaz');
+  const ineffective = active.filter((r) => r.complianceStatus === 'Não conforme' || r.operatingEffectiveness === 'Ineficaz');
+  const tested = active.filter((r) => r.effectivenessPct !== null && r.effectivenessPct !== undefined);
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     const r = await send<any>(onNotify, '/api/controls', 'POST', f, 'Controlo criado');
@@ -51,29 +53,35 @@ export const ControlsSection: React.FC<{ user: AuthUser; risks: any[]; onNotify:
   return (
     <Frame
       sections={sections}
-      description="Biblioteca de controlos por referencial, ligada aos riscos, com testes de eficácia operacional e plano de acção."
+      description="Matriz de controlos por processo e referencial, ligada aos riscos: criticidade, maturidade, testes de desenho, implementação e efectividade com amostragem pela criticidade."
       alerts={[
-        ...(ineffective.length ? [{ label: `${ineffective.length} controlo(s) ineficaz(es)`, severity: 'critical' }] : []),
+        ...(ineffective.length ? [{ label: `${ineffective.length} controlo(s) não conforme(s)`, severity: 'critical' }] : []),
         ...(overdue.length ? [{ label: `${overdue.length} teste(s) de controlo em atraso`, severity: 'warning' }] : []),
       ]}
       kpis={[
         { label: 'Controlos activos', value: active.length, tone: 'indigo' },
-        { label: 'Eficazes', value: active.filter((r) => r.operatingEffectiveness === 'Eficaz').length, tone: 'emerald' },
-        { label: 'Por testar', value: active.filter((r) => r.operatingEffectiveness === 'Não avaliado').length, tone: 'amber' },
+        { label: 'Conformes', value: active.filter((r) => r.complianceStatus === 'Conforme').length, tone: 'emerald' },
+        { label: 'Efectividade média', value: tested.length ? `${Math.round(tested.reduce((a, r) => a + r.effectivenessPct, 0) / tested.length)}%` : '—', tone: 'amber' },
         { label: 'Testes em atraso', value: overdue.length, tone: overdue.length ? 'red' : 'default' },
       ]}
       tab={tab}
       setTab={setTab}
       tabs={['overview', 'records']}
-      labels={{ records: 'Controlos' }}
+      labels={{ records: 'Matriz' }}
       canCreate={can(user, 'risk-compliance', 'create')}
       createLabel="Novo controlo"
       onCreate={() => setCreating(true)}
     >
       {tab === 'overview' ? (
         <OverviewGrid>
-          <ChartCard title="Eficácia operacional" empty={!active.length}>
-            <DonutChartBlock data={countBy(active, 'operatingEffectiveness')} />
+          <ChartCard title="Estado de conformidade" empty={!active.length}>
+            <DonutChartBlock data={countBy(active, 'complianceStatus')} />
+          </ChartCard>
+          <ChartCard title="Por processo" empty={!active.length}>
+            <DonutChartBlock data={countBy(active, (r: any) => r.process || 'Sem processo')} semantic={false} />
+          </ChartCard>
+          <ChartCard title="Por criticidade" empty={!active.length}>
+            <DonutChartBlock data={countBy(active, 'criticality')} semantic={false} />
           </ChartCard>
           <ChartCard title="Por tipo" empty={!active.length}>
             <DonutChartBlock data={countBy(active, 'controlType')} semantic={false} />
@@ -86,17 +94,18 @@ export const ControlsSection: React.FC<{ user: AuthUser; risks: any[]; onNotify:
         <DataTable
           rows={rows}
           loading={loading}
-          searchPlaceholder="Pesquisar controlo ou domínio"
-          searchFilter={(r: any, q) => `${r.code} ${r.name} ${r.domain} ${r.framework}`.toLowerCase().includes(q)}
-          filterOptions={{ label: 'Eficácia', values: ['Eficaz', 'Parcialmente eficaz', 'Ineficaz', 'Não avaliado'], getValue: (r: any) => r.operatingEffectiveness }}
+          searchPlaceholder="Pesquisar controlo, processo ou domínio"
+          searchFilter={(r: any, q) => `${r.code} ${r.name} ${r.domain} ${r.framework} ${r.process}`.toLowerCase().includes(q)}
+          filterOptions={{ label: 'Estado', values: ['Conforme', 'Em avaliação', 'Não conforme', 'Informação insuficiente', 'Não avaliado'], getValue: (r: any) => r.complianceStatus }}
           onRowClick={(r: any) => setSelectedId(r.id)}
           emptyTitle="Sem controlos"
           columns={[
             { key: 'code', label: 'Controlo', render: (r: any) => <div><p className="text-xs font-semibold">{r.name}</p><p className="text-[11px] text-slate-500 font-mono">{r.code} · {r.framework}</p></div> },
+            { key: 'proc', label: 'Processo', render: (r: any) => <span className="text-xs">{r.process || '—'}</span> },
             { key: 'type', label: 'Tipo', render: (r: any) => <span className="text-xs">{r.controlType} · {r.nature}</span> },
-            { key: 'owner', label: 'Responsável', render: (r: any) => <span className="text-xs">{r.ownerName}</span> },
-            { key: 'risks', label: 'Riscos', render: (r: any) => <span className="text-xs">{r.riskIds.length}</span> },
-            { key: 'eff', label: 'Eficácia', render: (r: any) => <Pill tone={effTone(r.operatingEffectiveness)}>{r.operatingEffectiveness}</Pill> },
+            { key: 'crit', label: 'Criticidade', render: (r: any) => <Pill tone={r.criticality === 'Alta' ? 'red' : r.criticality === 'Média' ? 'amber' : 'slate'}>{r.criticality}</Pill> },
+            { key: 'mat', label: 'Maturidade', render: (r: any) => <span className="text-xs">{r.maturity ? `${r.maturity}/5` : '—'}</span> },
+            { key: 'eff', label: 'Efectividade', render: (r: any) => <div className="space-y-1"><Pill tone={complianceTone(r.complianceStatus)}>{r.complianceStatus}</Pill>{r.effectivenessPct != null && <p className="text-[11px] text-slate-500">{r.effectivenessPct}%</p>}</div>, sortable: true, sortValue: (r: any) => r.effectivenessPct ?? -1 },
             { key: 'next', label: 'Próximo teste', render: (r: any) => <span className={`text-xs ${r.testOverdue ? 'text-red-700 font-semibold' : ''}`}>{r.nextTestDue || '—'}</span>, sortable: true, sortValue: (r: any) => r.nextTestDue || '9999' },
           ]}
         />
@@ -108,6 +117,8 @@ export const ControlsSection: React.FC<{ user: AuthUser; risks: any[]; onNotify:
             <label className="col-span-2"><span className={labelCls}>Descrição / como opera</span><textarea rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} className={inputCls} /></label>
             <label><span className={labelCls}>Referencial</span><input value={f.framework} onChange={(e) => setF({ ...f, framework: e.target.value })} className={inputCls} placeholder="ISO 27001 A.8.5, COBIT, ARSEG…" /></label>
             <label><span className={labelCls}>Domínio</span><input value={f.domain} onChange={(e) => setF({ ...f, domain: e.target.value })} className={inputCls} /></label>
+            <label><span className={labelCls}>Processo</span><input value={f.process} onChange={(e) => setF({ ...f, process: e.target.value })} className={inputCls} placeholder="Gestão de acessos, Compras, Sinistros…" /></label>
+            <label><span className={labelCls}>Criticidade</span><select value={f.criticality} onChange={(e) => setF({ ...f, criticality: e.target.value })} className={inputCls}>{['Alta', 'Média', 'Baixa'].map((x) => <option key={x}>{x}</option>)}</select></label>
             <label><span className={labelCls}>Tipo</span><select value={f.controlType} onChange={(e) => setF({ ...f, controlType: e.target.value })} className={inputCls}>{['Preventivo', 'Detectivo', 'Correctivo'].map((x) => <option key={x}>{x}</option>)}</select></label>
             <label><span className={labelCls}>Natureza</span><select value={f.nature} onChange={(e) => setF({ ...f, nature: e.target.value })} className={inputCls}>{['Manual', 'Automático', 'Semi-automático'].map((x) => <option key={x}>{x}</option>)}</select></label>
             <label><span className={labelCls}>Frequência de teste</span><select value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value })} className={inputCls}>{FREQ.map((x) => <option key={x}>{x}</option>)}</select></label>
@@ -135,7 +146,9 @@ export const ControlsSection: React.FC<{ user: AuthUser; risks: any[]; onNotify:
 
 const ControlDetail: React.FC<{ id: number; user: AuthUser; risks: any[]; onNotify: NotifyFn; onClose: () => void; onChanged: () => void }> = ({ id, user, risks, onNotify, onClose, onChanged }) => {
   const { data, reload } = useApi<any>(`/api/controls/${id}`, onNotify, null);
-  const [t, setT] = useState({ testDate: today(), method: 'Inspecção', sampleSize: '25', exceptions: '0', result: 'Eficaz', findings: '', evidenceRef: '', actionPlan: '' });
+  const { data: m } = useApi<any>('/api/grc/methodology', onNotify, null);
+  const { data: findings } = useApi<any[]>('/api/grc/findings', onNotify, []);
+  const [t, setT] = useState({ testDate: today(), testType: 'Efectividade', method: 'Inspecção', population: '', sampleSize: '', exceptions: '0', result: 'Eficaz', maturity: '', findings: '', evidenceRef: '', actionPlan: '', followUpOfFindingId: '' });
   const [linking, setLinking] = useState<number[] | null>(null);
   const canEdit = can(user, 'risk-compliance', 'edit');
   const c = data?.control;
@@ -143,10 +156,24 @@ const ControlDetail: React.FC<{ id: number; user: AuthUser; risks: any[]; onNoti
     reload();
     onChanged();
   };
+  const openFindings = findings.filter((x) => x.controlId === id && x.status !== 'Encerrada');
+  const samplePct = (c?.criticality === 'Alta' ? m?.sampling?.Alta : c?.criticality === 'Baixa' ? m?.sampling?.Baixa : m?.sampling?.['Média']) || 0;
+  const suggested = t.population && m ? Math.min(Number(t.population), Math.max(m.sampling.minimum || 1, Math.ceil((Number(t.population) * samplePct) / 100))) : 0;
+  const n = Number(t.sampleSize || suggested || 0);
+  const livePct = n > 0 ? Math.max(0, Math.round(((n - Math.min(Number(t.exceptions || 0), n)) / n) * 100)) : null;
+  const liveStatus = livePct === null ? null : m && livePct >= m.thresholds.compliant ? 'Conforme' : m && livePct >= m.thresholds.review ? 'Em avaliação' : 'Não conforme';
+  const needsPlan = !t.followUpOfFindingId && (liveStatus ? liveStatus !== 'Conforme' : t.result !== 'Eficaz');
   const test = async () => {
-    const r = await send(onNotify, `/api/controls/${id}/tests`, 'POST', { ...t, sampleSize: Number(t.sampleSize), exceptions: Number(t.exceptions) }, 'Teste registado');
+    const body: any = { testDate: t.testDate, testType: t.testType, method: t.method, exceptions: Number(t.exceptions || 0), findings: t.findings, evidenceRef: t.evidenceRef, actionPlan: t.actionPlan };
+    if (t.population) body.population = Number(t.population);
+    if (t.sampleSize) body.sampleSize = Number(t.sampleSize);
+    if (!t.population && !t.sampleSize) body.result = t.result;
+    if (t.maturity) body.maturity = Number(t.maturity);
+    if (t.followUpOfFindingId) body.followUpOfFindingId = Number(t.followUpOfFindingId);
+    const r = await send<any>(onNotify, `/api/controls/${id}/tests`, 'POST', body, 'Teste registado');
     if (r) {
-      setT({ ...t, findings: '', evidenceRef: '', actionPlan: '' });
+      if (r.finding) onNotify('info', `Constatação ${r.finding.code} aberta`, `${r.finding.classification}${r.finding.recurrence ? ' · reincidência' : ''}. Defina o plano de acção em Constatações & planos.`);
+      setT({ ...t, population: '', sampleSize: '', exceptions: '0', findings: '', evidenceRef: '', actionPlan: '', followUpOfFindingId: '' });
       refresh();
     }
   };
@@ -163,6 +190,10 @@ const ControlDetail: React.FC<{ id: number; user: AuthUser; risks: any[]; onNoti
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <Field label="Processo">{c.process}</Field>
+            <Field label="Criticidade">{c.criticality}</Field>
+            <Field label="Maturidade">{c.maturity ? `${c.maturity}/5 · ${m?.maturityLevels?.[c.maturity - 1]?.split(' —')[0] || ''}` : ''}</Field>
+            <Field label="Efectividade">{c.effectivenessPct != null ? `${c.effectivenessPct}% · ${c.complianceStatus}` : c.complianceStatus}</Field>
             <Field label="Tipo / natureza">{c.controlType} · {c.nature}</Field>
             <Field label="Frequência">{c.frequency}</Field>
             <Field label="Responsável">{c.ownerName}</Field>
@@ -193,9 +224,10 @@ const ControlDetail: React.FC<{ id: number; user: AuthUser; risks: any[]; onNoti
               rows={data.tests}
               empty="Ainda não foi testado."
               cols={[
-                { label: 'Data', render: (x: any) => x.testDate },
-                { label: 'Método', render: (x: any) => `${x.method} · ${x.exceptions}/${x.sampleSize}` },
-                { label: 'Resultado', render: (x: any) => <Pill tone={x.result === 'Eficaz' ? 'emerald' : x.result === 'Ineficaz' ? 'red' : 'amber'}>{x.result}</Pill> },
+                { label: 'Data', render: (x: any) => <span>{x.testDate}{x.followUpOfFindingId ? <span className="block text-[11px] text-slate-500">follow-up</span> : null}</span> },
+                { label: 'Teste', render: (x: any) => `${x.testType} · ${x.method}` },
+                { label: 'N / n / exc.', render: (x: any) => `${x.population || '—'} / ${x.sampleSize} / ${x.exceptions}` },
+                { label: 'Resultado', render: (x: any) => <Pill tone={complianceTone(x.complianceStatus) !== 'slate' ? complianceTone(x.complianceStatus) : x.result === 'Eficaz' ? 'emerald' : x.result === 'Ineficaz' ? 'red' : 'amber'}>{x.effectivenessPct != null ? `${x.effectivenessPct}% · ` : ''}{x.complianceStatus || x.result}</Pill> },
                 { label: 'Testado por', render: (x: any) => x.testerName },
                 { label: 'Constatações / plano', render: (x: any) => [x.findings, x.actionPlan].filter(Boolean).join(' → ') || '—' },
               ]}
@@ -203,14 +235,25 @@ const ControlDetail: React.FC<{ id: number; user: AuthUser; risks: any[]; onNoti
             {canEdit && (
               <div className="mt-4 pt-3 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <label><span className={labelCls}>Data</span><input type="date" value={t.testDate} onChange={(e) => setT({ ...t, testDate: e.target.value })} className={inputCls} /></label>
+                <label><span className={labelCls}>Tipo de teste</span><select value={t.testType} onChange={(e) => setT({ ...t, testType: e.target.value })} className={inputCls}>{['Desenho', 'Implementação', 'Efectividade'].map((x) => <option key={x}>{x}</option>)}</select></label>
                 <label><span className={labelCls}>Método</span><select value={t.method} onChange={(e) => setT({ ...t, method: e.target.value })} className={inputCls}>{['Inspecção', 'Observação', 'Reexecução', 'Inquérito'].map((x) => <option key={x}>{x}</option>)}</select></label>
-                <label><span className={labelCls}>Amostra</span><input type="number" min={0} value={t.sampleSize} onChange={(e) => setT({ ...t, sampleSize: e.target.value })} className={inputCls} /></label>
+                <label><span className={labelCls}>Maturidade (1–5)</span><select value={t.maturity} onChange={(e) => setT({ ...t, maturity: e.target.value })} className={inputCls}><option value="">Manter</option>{(m?.maturityLevels || []).map((x: string, i: number) => <option key={i} value={i + 1}>{i + 1} · {x.split(' —')[0]}</option>)}</select></label>
+                <label><span className={labelCls}>População (N)</span><input type="number" min={0} value={t.population} onChange={(e) => setT({ ...t, population: e.target.value })} className={inputCls} /></label>
+                <label><span className={labelCls}>Amostra (n)</span><input type="number" min={0} value={t.sampleSize} placeholder={suggested ? `${suggested} (sugerida)` : ''} onChange={(e) => setT({ ...t, sampleSize: e.target.value })} className={inputCls} /></label>
                 <label><span className={labelCls}>Excepções</span><input type="number" min={0} value={t.exceptions} onChange={(e) => setT({ ...t, exceptions: e.target.value })} className={inputCls} /></label>
-                <label className="col-span-2"><span className={labelCls}>Resultado</span><select value={t.result} onChange={(e) => setT({ ...t, result: e.target.value })} className={inputCls}>{['Eficaz', 'Eficaz com reservas', 'Ineficaz'].map((x) => <option key={x}>{x}</option>)}</select></label>
-                <label className="col-span-2"><span className={labelCls}>Evidência</span><input value={t.evidenceRef} onChange={(e) => setT({ ...t, evidenceRef: e.target.value })} className={inputCls} placeholder="Referência do documento ou amostra" /></label>
+                <div className="flex flex-col justify-end">
+                  {liveStatus ? <p className="text-xs font-bold">{livePct}% · <Pill tone={complianceTone(liveStatus)}>{liveStatus}</Pill></p> : (
+                    <label><span className={labelCls}>Resultado (sem amostra)</span><select value={t.result} onChange={(e) => setT({ ...t, result: e.target.value })} className={inputCls}>{['Eficaz', 'Eficaz com reservas', 'Ineficaz'].map((x) => <option key={x}>{x}</option>)}</select></label>
+                  )}
+                </div>
+                <p className="col-span-2 sm:col-span-4 text-[11px] text-slate-500">Amostra pela criticidade {c.criticality.toLowerCase()} ({samplePct}% da população, mínimo {m?.sampling?.minimum ?? 1}). Conforme ≥ {m?.thresholds?.compliant ?? 90}% · em avaliação ≥ {m?.thresholds?.review ?? 80}% · abaixo: não conforme (abre constatação).</p>
+                {openFindings.length > 0 && (
+                  <label className="col-span-2 sm:col-span-4"><span className={labelCls}>Teste de follow-up de</span><select value={t.followUpOfFindingId} onChange={(e) => setT({ ...t, followUpOfFindingId: e.target.value })} className={inputCls}><option value="">Não é follow-up</option>{openFindings.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.classification}</option>)}</select></label>
+                )}
+                <label className="col-span-2 sm:col-span-4"><span className={labelCls}>Evidência</span><input value={t.evidenceRef} onChange={(e) => setT({ ...t, evidenceRef: e.target.value })} className={inputCls} placeholder="Referência do documento ou amostra" /></label>
                 <label className="col-span-2 sm:col-span-4"><span className={labelCls}>Constatações</span><textarea rows={2} value={t.findings} onChange={(e) => setT({ ...t, findings: e.target.value })} className={inputCls} /></label>
-                {t.result !== 'Eficaz' && <label className="col-span-2 sm:col-span-4"><span className={labelCls}>Plano de acção *</span><textarea rows={2} value={t.actionPlan} onChange={(e) => setT({ ...t, actionPlan: e.target.value })} className={inputCls} /></label>}
-                <div className="col-span-2 sm:col-span-4"><Btn onClick={test} disabled={t.result !== 'Eficaz' && !t.actionPlan.trim()}>Registar teste</Btn> <span className="text-[11px] text-slate-500 ml-2">Quem é responsável pelo controlo não o pode testar.</span></div>
+                {needsPlan && <label className="col-span-2 sm:col-span-4"><span className={labelCls}>Recomendação / plano de acção *</span><textarea rows={2} value={t.actionPlan} onChange={(e) => setT({ ...t, actionPlan: e.target.value })} className={inputCls} /></label>}
+                <div className="col-span-2 sm:col-span-4"><Btn onClick={test} disabled={needsPlan && !t.actionPlan.trim()}>Registar teste</Btn> <span className="text-[11px] text-slate-500 ml-2">Quem é responsável pelo controlo não o pode testar.</span></div>
               </div>
             )}
           </Panel>

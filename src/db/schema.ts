@@ -560,6 +560,8 @@ export const risks = pgTable('risks', {
   residualLikelihood: integer('residual_likelihood'),
   residualImpact: integer('residual_impact'),
   treatment: text('treatment').notNull().default('Mitigar'), // Mitigar | Aceitar | Transferir | Evitar
+  process: text('process').notNull().default(''),
+  lastReviewedAt: timestamp('last_reviewed_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -1002,6 +1004,11 @@ export const controls = pgTable('controls', {
   lastTestedAt: text('last_tested_at').notNull().default(''),
   nextTestDue: text('next_test_due').notNull().default(''),
   status: text('status').notNull().default('Activo'), // Activo | Em implementação | Desactivado
+  process: text('process').notNull().default(''),
+  criticality: text('criticality').notNull().default('Média'), // Alta | Média | Baixa
+  maturity: integer('maturity'), // 1 Inicial .. 5 Optimizado
+  effectivenessPct: integer('effectiveness_pct'),
+  complianceStatus: text('compliance_status').notNull().default('Não avaliado'), // Conforme | Em avaliação | Não conforme | Informação insuficiente | Não avaliado
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -1030,6 +1037,12 @@ export const controlTests = pgTable(
     findings: text('findings').notNull().default(''),
     evidenceRef: text('evidence_ref').notNull().default(''),
     actionPlan: text('action_plan').notNull().default(''),
+    testType: text('test_type').notNull().default('Efectividade'), // Desenho | Implementação | Efectividade
+    population: integer('population').notNull().default(0),
+    effectivenessPct: integer('effectiveness_pct'),
+    complianceStatus: text('compliance_status').notNull().default(''),
+    maturity: integer('maturity'),
+    followUpOfFindingId: integer('follow_up_of_finding_id'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('control_tests_control_idx').on(t.controlId)]
@@ -1194,3 +1207,210 @@ export const installedSoftware = pgTable(
     uniqueIndex('installed_software_unique_idx').on(t.assetId, t.catalogId, t.version),
   ]
 );
+
+
+// ---------------------------------------------------------------------------
+// GRC monitoring & continuous improvement: findings, 5W2H action plans,
+// risk reclassification with approval authority, annual plan, KRIs,
+// third-party risk and disaster-recovery plans.
+export const grcFindings = pgTable(
+  'grc_findings',
+  {
+    id: serial('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    // Não conformidade | Conformidade parcial | Conformidade | Oportunidade de melhoria | Informação insuficiente | Não avaliado
+    classification: text('classification').notNull(),
+    severity: text('severity').notNull().default('Média'), // Alta | Média | Baixa
+    process: text('process').notNull().default(''),
+    controlId: integer('control_id').references(() => controls.id, { onDelete: 'set null' }),
+    riskId: integer('risk_id').references(() => risks.id, { onDelete: 'set null' }),
+    testId: integer('test_id').references(() => controlTests.id, { onDelete: 'set null' }),
+    source: text('source').notNull().default('Teste de controlo'), // Teste de controlo | Auditoria interna | Auditoria externa | Regulador | Auto-avaliação
+    rootCause: text('root_cause').notNull().default(''),
+    recommendation: text('recommendation').notNull().default(''),
+    ownerName: text('owner_name').notNull().default(''),
+    status: text('status').notNull().default('Aberta'), // Aberta | Em tratamento | Em validação | Encerrada
+    recurrenceOfId: integer('recurrence_of_id'),
+    recurrenceCount: integer('recurrence_count').notNull().default(0),
+    identifiedAt: text('identified_at').notNull(),
+    closedAt: text('closed_at').notNull().default(''),
+    closureNotes: text('closure_notes').notNull().default(''),
+    closedById: integer('closed_by_id').references(() => users.id),
+    createdById: integer('created_by_id').references(() => users.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('grc_findings_control_idx').on(t.controlId), index('grc_findings_risk_idx').on(t.riskId)]
+);
+
+export const grcActionPlans = pgTable(
+  'grc_action_plans',
+  {
+    id: serial('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    findingId: integer('finding_id').references(() => grcFindings.id, { onDelete: 'cascade' }).notNull(),
+    what: text('what').notNull(), // O quê
+    why: text('why').notNull().default(''), // Porquê
+    where: text('where_text').notNull().default(''), // Onde
+    ownerName: text('owner_name').notNull(), // Quem
+    ownerId: integer('owner_id').references(() => users.id),
+    dueDate: text('due_date').notNull(), // Quando
+    how: text('how').notNull().default(''), // Como
+    cost: numeric('cost', { precision: 15, scale: 2 }), // Quanto
+    status: text('status').notNull().default('Pendente'), // Pendente | Em execução | Em validação | Concluído | Cancelado
+    progress: integer('progress').notNull().default(0),
+    evidenceRef: text('evidence_ref').notNull().default(''),
+    completedAt: text('completed_at').notNull().default(''),
+    submittedById: integer('submitted_by_id').references(() => users.id),
+    validatedById: integer('validated_by_id').references(() => users.id),
+    validatedAt: text('validated_at').notNull().default(''),
+    validationNotes: text('validation_notes').notNull().default(''),
+    alertedAt: timestamp('alerted_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('grc_action_plans_finding_idx').on(t.findingId)]
+);
+
+export const riskReclassifications = pgTable(
+  'risk_reclassifications',
+  {
+    id: serial('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    riskId: integer('risk_id').references(() => risks.id, { onDelete: 'cascade' }).notNull(),
+    // Nova constatação | Reincidência | Alteração da eficácia dos controlos | Alteração de processo | Alteração regulatória | Alteração da exposição | Revisão periódica
+    trigger: text('trigger').notNull(),
+    triggerDetail: text('trigger_detail').notNull().default(''),
+    automatic: boolean('automatic').notNull().default(false),
+    currentLikelihood: integer('current_likelihood').notNull(),
+    currentImpact: integer('current_impact').notNull(),
+    proposedLikelihood: integer('proposed_likelihood'),
+    proposedImpact: integer('proposed_impact'),
+    direction: text('direction').notNull().default(''), // Manter | Reduzir | Elevar
+    justification: text('justification').notNull().default(''),
+    status: text('status').notNull().default('Por analisar'), // Por analisar | Proposta | Validada tecnicamente | Aprovada | Rejeitada
+    requiredAuthority: text('required_authority').notNull().default(''),
+    proposedById: integer('proposed_by_id').references(() => users.id),
+    proposedByName: text('proposed_by_name').notNull().default(''),
+    proposedAt: timestamp('proposed_at'),
+    reviewerId: integer('reviewer_id').references(() => users.id),
+    reviewerName: text('reviewer_name').notNull().default(''),
+    reviewedAt: timestamp('reviewed_at'),
+    reviewNotes: text('review_notes').notNull().default(''),
+    approverId: integer('approver_id').references(() => users.id),
+    approverName: text('approver_name').notNull().default(''),
+    decidedAt: timestamp('decided_at'),
+    decisionNotes: text('decision_notes').notNull().default(''),
+    findingId: integer('finding_id').references(() => grcFindings.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('risk_reclassifications_risk_idx').on(t.riskId)]
+);
+
+export const grcAuthorityMatrix = pgTable('grc_authority_matrix', {
+  id: serial('id').primaryKey(),
+  decisionType: text('decision_type').notNull(), // Reclassificação de risco | Aceitação de risco | Encerramento de constatação
+  minScore: integer('min_score').notNull().default(1),
+  maxScore: integer('max_score').notNull().default(25),
+  authority: text('authority').notNull(), // Gerência | Direcção | Comité de risco | Conselho de Administração
+  roleCodesJson: jsonb('role_codes_json').$type<string[]>().notNull().default([]),
+  sortOrder: integer('sort_order').notNull().default(10),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const grcMonitoringPlan = pgTable(
+  'grc_monitoring_plan',
+  {
+    id: serial('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    year: integer('year').notNull(),
+    controlId: integer('control_id').references(() => controls.id, { onDelete: 'cascade' }),
+    riskId: integer('risk_id').references(() => risks.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    process: text('process').notNull().default(''),
+    priority: text('priority').notNull().default('Média'), // Alta | Média | Baixa
+    testType: text('test_type').notNull().default('Efectividade'),
+    plannedDate: text('planned_date').notNull(),
+    ownerName: text('owner_name').notNull().default(''),
+    status: text('status').notNull().default('Planeada'), // Planeada | Em curso | Concluída | Adiada | Cancelada
+    testId: integer('test_id').references(() => controlTests.id, { onDelete: 'set null' }),
+    notes: text('notes').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('grc_monitoring_plan_year_idx').on(t.year)]
+);
+
+export const kris = pgTable('kris', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  riskId: integer('risk_id').references(() => risks.id, { onDelete: 'set null' }),
+  unit: text('unit').notNull().default('%'),
+  direction: text('direction').notNull().default('Maior é pior'), // Maior é pior | Menor é pior
+  warningThreshold: numeric('warning_threshold', { precision: 15, scale: 2 }).notNull(),
+  criticalThreshold: numeric('critical_threshold', { precision: 15, scale: 2 }).notNull(),
+  frequency: text('frequency').notNull().default('Mensal'),
+  source: text('source').notNull().default('manual'), // manual | key of an automatic metric
+  ownerName: text('owner_name').notNull().default(''),
+  currentValue: numeric('current_value', { precision: 15, scale: 2 }),
+  lastMeasuredAt: timestamp('last_measured_at'),
+  alertedLevel: text('alerted_level').notNull().default(''),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const kriMeasurements = pgTable(
+  'kri_measurements',
+  {
+    id: serial('id').primaryKey(),
+    kriId: integer('kri_id').references(() => kris.id, { onDelete: 'cascade' }).notNull(),
+    value: numeric('value', { precision: 15, scale: 2 }).notNull(),
+    level: text('level').notNull(),
+    note: text('note').notNull().default(''),
+    recordedBy: text('recorded_by').notNull().default('Sistema'),
+    measuredAt: timestamp('measured_at').defaultNow().notNull(),
+  },
+  (t) => [index('kri_measurements_kri_idx').on(t.kriId)]
+);
+
+export const vendorRiskAssessments = pgTable(
+  'vendor_risk_assessments',
+  {
+    id: serial('id').primaryKey(),
+    vendorId: integer('vendor_id').references(() => vendors.id, { onDelete: 'cascade' }).notNull(),
+    assessedAt: text('assessed_at').notNull(),
+    scoresJson: jsonb('scores_json').$type<Record<string, number>>().notNull(),
+    score: integer('score').notNull(),
+    level: text('level').notNull(),
+    dataAccess: text('data_access').notNull().default('Nenhum'), // Nenhum | Interno | Confidencial | Dados pessoais
+    notes: text('notes').notNull().default(''),
+    nextReviewAt: text('next_review_at').notNull(),
+    assessorName: text('assessor_name').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('vendor_risk_vendor_idx').on(t.vendorId)]
+);
+
+export const drPlans = pgTable('dr_plans', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  serviceName: text('service_name').notNull(),
+  ciId: integer('ci_id').references(() => configurationItems.id, { onDelete: 'set null' }),
+  criticality: text('criticality').notNull().default('Alta'),
+  rtoHours: integer('rto_hours').notNull(),
+  rpoHours: integer('rpo_hours').notNull(),
+  strategy: text('strategy').notNull().default(''),
+  ownerName: text('owner_name').notNull().default(''),
+  documentRef: text('document_ref').notNull().default(''),
+  testFrequency: text('test_frequency').notNull().default('Anual'),
+  lastTestAt: text('last_test_at').notNull().default(''),
+  lastTestResult: text('last_test_result').notNull().default(''), // Sucesso | Sucesso parcial | Falhou
+  achievedRtoHours: integer('achieved_rto_hours'),
+  achievedRpoHours: integer('achieved_rpo_hours'),
+  lastTestNotes: text('last_test_notes').notNull().default(''),
+  nextTestDue: text('next_test_due').notNull().default(''),
+  status: text('status').notNull().default('Activo'), // Activo | Em revisão | Desactivado
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

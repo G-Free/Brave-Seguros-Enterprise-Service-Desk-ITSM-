@@ -34,7 +34,7 @@ export function useApi<T>(path: string | null, onNotify: NotifyFn, fallback: T) 
 }
 
 /** POST/PATCH helper with success/error toasts. Returns the response or null. */
-export async function send<T = any>(onNotify: NotifyFn, path: string, method: 'POST' | 'PATCH' | 'DELETE', body: unknown, ok?: string): Promise<T | null> {
+export async function send<T = any>(onNotify: NotifyFn, path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', body: unknown, ok?: string): Promise<T | null> {
   try {
     const r = await apiFetch<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
     if (ok) onNotify('success', ok);

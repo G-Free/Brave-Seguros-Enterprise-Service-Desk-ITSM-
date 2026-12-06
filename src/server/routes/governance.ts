@@ -17,6 +17,7 @@ import {
   complianceObligations,
   controlTests,
   controls,
+  grcFindings,
   investmentCases,
   licenseAssignments,
   purchaseOrders,
@@ -47,6 +48,7 @@ import {
   vendors,
 } from './shared.ts';
 import type { AuthRequest, AuthenticatedUser } from './shared.ts';
+import { afterControlTest, complianceStatusFor, effectivenessPct, getMethodology, sampleSizeFor } from './grc.ts';
 
 export const router = Router();
 
@@ -676,6 +678,8 @@ const controlSchema = z
     status: z.enum(['Activo', 'Em implementação', 'Desactivado']).optional(),
     nextTestDue: date.optional(),
     riskIds: z.array(id).max(100).optional(),
+    process: str(120).optional(),
+    criticality: z.enum(['Alta', 'Média', 'Baixa']).optional(),
   })
   .strip();
 
@@ -757,13 +761,17 @@ router.post(
     z
       .object({
         testDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        testType: z.enum(['Desenho', 'Implementação', 'Efectividade']).optional(),
         method: z.enum(['Inspecção', 'Observação', 'Reexecução', 'Inquérito']).optional(),
+        population: int(0, 10_000_000).optional(),
         sampleSize: int(0, 100_000).optional(),
         exceptions: int(0, 100_000).optional(),
-        result: z.enum(['Eficaz', 'Eficaz com reservas', 'Ineficaz']),
+        result: z.enum(['Eficaz', 'Eficaz com reservas', 'Ineficaz']).optional(),
+        maturity: int(1, 5).optional(),
         findings: str(6000).optional(),
         evidenceRef: str(500).optional(),
         actionPlan: str(6000).optional(),
+        followUpOfFindingId: optId,
       })
       .strip()
   ),
@@ -774,22 +782,40 @@ router.post(
     if (!cid) return res.status(400).json({ error: 'ID inválido.' });
     const [c] = await db.select().from(controls).where(eq(controls.id, cid));
     if (!c) return res.status(404).json({ error: 'Controlo não encontrado.' });
-    const b = req.body;
+    const b = { ...req.body };
+    const m = await getMethodology();
+    if (b.population && b.sampleSize && b.sampleSize > b.population) return res.status(400).json({ error: 'A amostra não pode exceder a população.' });
+    if (b.population && !b.sampleSize) b.sampleSize = sampleSizeFor(b.population, c.criticality, m.sampling);
     if ((b.exceptions || 0) > (b.sampleSize || 0) && b.sampleSize) return res.status(400).json({ error: 'As excepções não podem exceder a amostra.' });
-    if (b.result !== 'Eficaz' && !String(b.actionPlan || '').trim()) return res.status(400).json({ error: 'Indique o plano de acção para o controlo não totalmente eficaz.' });
+    const minSample = b.population ? sampleSizeFor(b.population, c.criticality, m.sampling) : 0;
+    const pct = effectivenessPct(b.sampleSize || 0, b.exceptions || 0);
+    const status = complianceStatusFor(pct, m.thresholds);
+    // Result follows the measured effectiveness when there is a sample; otherwise the tester's judgement.
+    const result = pct !== null ? (status === 'Conforme' ? 'Eficaz' : status === 'Em avaliação' ? 'Eficaz com reservas' : 'Ineficaz') : b.result;
+    if (!result) return res.status(400).json({ error: 'Indique a amostra testada ou o resultado do teste.' });
+    if (result !== 'Eficaz' && !String(b.actionPlan || '').trim() && !b.followUpOfFindingId) return res.status(400).json({ error: 'Indique o plano de acção (recomendação) para o controlo não totalmente eficaz.' });
     const u = req.authUser!;
     if (c.ownerName && c.ownerName === u.fullName && !isAdmin(u)) return res.status(403).json({ error: 'Independência: o responsável do controlo não o pode testar.' });
-    const [test] = await db.insert(controlTests).values({ ...b, controlId: cid, testerId: u.id, testerName: u.fullName }).returning();
-    const operating = b.result === 'Eficaz' ? 'Eficaz' : b.result === 'Eficaz com reservas' ? 'Parcialmente eficaz' : 'Ineficaz';
-    await db
-      .update(controls)
-      .set({ operatingEffectiveness: operating, lastTestedAt: b.testDate, nextTestDue: addDays(b.testDate, FREQ_DAYS[c.frequency] || 90) })
-      .where(eq(controls.id, cid));
+    if (b.followUpOfFindingId) {
+      const [f] = await db.select().from(grcFindings).where(eq(grcFindings.id, b.followUpOfFindingId));
+      if (!f || f.controlId !== cid) return res.status(400).json({ error: 'A constatação indicada não pertence a este controlo.' });
+    }
+    const [test] = await db
+      .insert(controlTests)
+      .values({ ...b, result, testType: b.testType || 'Efectividade', effectivenessPct: pct, complianceStatus: pct === null ? (result === 'Eficaz' ? 'Conforme' : result === 'Ineficaz' ? 'Não conforme' : 'Em avaliação') : status, controlId: cid, testerId: u.id, testerName: u.fullName })
+      .returning();
+    const operating = result === 'Eficaz' ? 'Eficaz' : result === 'Eficaz com reservas' ? 'Parcialmente eficaz' : 'Ineficaz';
+    const set: Record<string, unknown> = { lastTestedAt: b.testDate, nextTestDue: addDays(b.testDate, FREQ_DAYS[c.frequency] || 90), effectivenessPct: pct ?? c.effectivenessPct, complianceStatus: test.complianceStatus };
+    if (test.testType === 'Desenho') set.designEffectiveness = operating;
+    else set.operatingEffectiveness = operating;
+    if (b.maturity) set.maturity = b.maturity;
+    await db.update(controls).set(set).where(eq(controls.id, cid));
     if (operating === 'Ineficaz') {
       await notifyModuleTeam('risk-compliance', { eventType: 'Conformidade', title: `${c.code} ineficaz`, message: `${c.name}: ${b.findings || 'teste falhou'}`, linkModule: 'risk-compliance', linkEntityId: c.code });
     }
-    await audit(req, 'TEST', 'Control', c.code, { result: b.result });
-    res.status(201).json(test);
+    const finding = await afterControlTest({ control: c, test, userId: u.id });
+    await audit(req, 'TEST', 'Control', c.code, { result, effectivenessPct: pct, status: test.complianceStatus });
+    res.status(201).json({ ...test, minSample, finding: finding ? { id: finding.id, code: finding.code, classification: finding.classification, recurrence: Boolean(finding.recurrenceOfId) } : null });
   }
 );
 
@@ -811,6 +837,8 @@ router.get('/risks/residual', requireAuth, requirePermission('risk-compliance', 
         ownerName: r.ownerName,
         status: r.status,
         treatment: r.treatment,
+        process: r.process,
+        lastReviewedAt: r.lastReviewedAt,
         inherent: { likelihood: r.likelihood, impact: r.impact, score: r.likelihood * r.impact, level: level(r.likelihood * r.impact) },
         residual: residualScore ? { likelihood: rl, impact: ri, score: residualScore, level: level(residualScore) } : null,
         suggested,

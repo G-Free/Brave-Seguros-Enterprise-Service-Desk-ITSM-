@@ -66,3 +66,30 @@ SELECT setval('code_seq_controls', GREATEST((SELECT count(*) FROM controls), 1),
 SELECT setval('code_seq_compliance_obligations', GREATEST((SELECT count(*) FROM compliance_obligations), 1), (SELECT count(*) FROM compliance_obligations) > 0);
 SELECT setval('code_seq_software_licenses', GREATEST((SELECT count(*) FROM software_licenses), 1), (SELECT count(*) FROM software_licenses) > 0);
 SELECT setval('code_seq_budgets', GREATEST((SELECT count(*) FROM budgets), 1), (SELECT count(*) FROM budgets) > 0);
+
+-- GRC monitoring: process and criticality of the default controls
+UPDATE controls SET process = domain WHERE process = '';
+UPDATE controls SET criticality = 'Alta' WHERE code IN ('CTL-001', 'CTL-002', 'CTL-003') AND criticality = 'Média';
+
+-- Approval authority matrix (alçadas) by residual risk score
+INSERT INTO grc_authority_matrix (decision_type, min_score, max_score, authority, role_codes_json, sort_order)
+SELECT * FROM (VALUES
+  ('Reclassificação de risco', 1, 11, 'Gerência (Segurança / TI)', '["sec_manager","it_admin"]'::jsonb, 10),
+  ('Reclassificação de risco', 12, 25, 'Direcção', '["super_admin"]'::jsonb, 20),
+  ('Aceitação de risco', 1, 11, 'Gerência (Segurança / TI)', '["sec_manager","it_admin"]'::jsonb, 30),
+  ('Aceitação de risco', 12, 25, 'Direcção', '["super_admin"]'::jsonb, 40),
+  ('Encerramento de constatação', 1, 25, 'Gerência (Segurança / TI)', '["sec_manager","it_admin"]'::jsonb, 50)
+) AS v(decision_type, min_score, max_score, authority, role_codes_json, sort_order)
+WHERE NOT EXISTS (SELECT 1 FROM grc_authority_matrix);
+
+-- Automatic key risk indicators computed from platform data
+INSERT INTO kris (code, name, description, unit, direction, warning_threshold, critical_threshold, frequency, source, owner_name)
+SELECT * FROM (VALUES
+  ('KRI-001', 'Controlos não conformes', 'Percentagem de controlos testados com efectividade abaixo do limiar.', '%', 'Maior é pior', 10, 20, 'Mensal', 'controls_non_compliant_pct', 'Gestão de Risco'),
+  ('KRI-002', 'Planos de acção em atraso', 'Planos 5W2H com prazo ultrapassado.', 'nº', 'Maior é pior', 1, 5, 'Semanal', 'actions_overdue', 'Gestão de Risco'),
+  ('KRI-003', 'Contas privilegiadas sem MFA', 'Contas com privilégios administrativos sem segundo factor.', 'nº', 'Maior é pior', 1, 3, 'Diário', 'privileged_without_mfa', 'Segurança da Informação'),
+  ('KRI-004', 'Máquinas com software proibido', 'Postos com software classificado como proibido no inventário.', 'nº', 'Maior é pior', 1, 5, 'Semanal', 'prohibited_software_machines', 'Segurança da Informação'),
+  ('KRI-005', 'Obrigações regulatórias em atraso', 'Obrigações legais e regulamentares fora do prazo.', 'nº', 'Maior é pior', 1, 2, 'Mensal', 'obligations_overdue', 'Compliance')
+) AS v(code, name, description, unit, direction, warning_threshold, critical_threshold, frequency, source, owner_name)
+WHERE NOT EXISTS (SELECT 1 FROM kris);
+SELECT setval('code_seq_kris', GREATEST((SELECT count(*) FROM kris), 1), (SELECT count(*) FROM kris) > 0);

@@ -770,5 +770,94 @@ const scrText = await scr.text();
 check('inventário: agente descarregável com o endereço da plataforma', scr.status === 200 && scrText.includes('/api/inventory/ingest') && !scrText.includes('__BRAVE_API_URL__') && scrText.includes('\r\n'));
 check('inventário: lista acima de 3000 programas recusada', (await api('/api/inventory/ingest', { method: 'POST', headers: IVH, body: invMachine('PC-BIG', 'SN-BIG', Array.from({ length: 3001 }, (_, i) => ({ name: `App ${i}` }))) })).status === 400);
 
+// ── GRC: monitorização, constatações, 5W2H, reclassificação com alçadas
+console.log('[GRC: monitorização e melhoria contínua]');
+const redMe = (await api('/api/auth/me', { token: red })).json?.user;
+const ctlList = (await api('/api/controls', { token: adm4 })).json;
+const ctl2 = ctlList.find((c) => c.code === 'CTL-002');
+check('GRC: controlo com processo e criticidade', ctl2?.criticality === 'Alta' && Boolean(ctl2?.process), JSON.stringify(ctl2));
+check('GRC: teste sem amostra nem resultado recusado', (await api(`/api/controls/${ctl2.id}/tests`, { method: 'POST', token: adm4, body: { testDate: '2026-11-02' } })).status === 400);
+check('GRC: amostra maior do que a população recusada', (await api(`/api/controls/${ctl2.id}/tests`, { method: 'POST', token: adm4, body: { testDate: '2026-11-02', population: 10, sampleSize: 20, actionPlan: 'x' } })).status === 400);
+const gt1 = await api(`/api/controls/${ctl2.id}/tests`, { method: 'POST', token: adm4, body: { testDate: '2026-11-02', testType: 'Efectividade', method: 'Inspecção', population: 500, exceptions: 15, maturity: 2, findings: 'Revisões sem evidência de aprovação', actionPlan: 'Exigir aprovação registada na revisão' } });
+check('GRC: amostra automática 10% (criticidade alta) e efectividade calculada', gt1.status === 201 && gt1.json?.sampleSize === 50 && gt1.json?.effectivenessPct === 70 && gt1.json?.complianceStatus === 'Não conforme', JSON.stringify(gt1.json));
+check('GRC: teste não conforme abre constatação de não conformidade', gt1.json?.finding?.classification === 'Não conformidade' && /^CNS-\d{4}-\d{4}$/.test(gt1.json?.finding?.code || ''));
+const ctl2b = (await api(`/api/controls/${ctl2.id}`, { token: adm4 })).json?.control;
+check('GRC: controlo actualizado com % de efectividade, estado e maturidade', ctl2b?.effectivenessPct === 70 && ctl2b?.complianceStatus === 'Não conforme' && ctl2b?.maturity === 2);
+const gt2 = await api(`/api/controls/${ctl2.id}/tests`, { method: 'POST', token: adm4, body: { testDate: '2026-11-20', population: 500, exceptions: 6, actionPlan: 'Reforçar o procedimento' } });
+check('GRC: 88% fica em avaliação e é detectada a reincidência', gt2.json?.complianceStatus === 'Em avaliação' && gt2.json?.finding?.classification === 'Conformidade parcial' && gt2.json?.finding?.recurrence === true, JSON.stringify(gt2.json?.finding));
+const fId = gt1.json.finding.id;
+check('GRC: colaborador não vê constatações', (await api('/api/grc/findings', { token: colabTok })).status === 403);
+check('GRC: lista de constatações', (await api('/api/grc/findings', { token: adm4 })).json?.some((f) => f.id === fId && f.control?.code === 'CTL-002'));
+check('GRC: não encerra sem plano de acção', (await api(`/api/grc/findings/${fId}/close`, { method: 'POST', token: adm4, body: { notes: 'tentativa de fecho' } })).status === 409);
+const pa = await api(`/api/grc/findings/${fId}/actions`, { method: 'POST', token: adm4, body: { what: 'Registar a aprovação de cada revisão de acessos', why: 'Evidência para auditoria', where: 'Gestão de identidades', ownerName: redMe.fullName, ownerId: redMe.id, dueDate: '2026-12-31', how: 'Workflow de aprovação no BRAVE', cost: '150000' } });
+check('GRC: plano de acção 5W2H criado', pa.status === 201 && /^PA-\d{4}$/.test(pa.json?.code || '') && pa.json?.status === 'Pendente', JSON.stringify(pa.json));
+check('GRC: constatação passa a em tratamento', (await api(`/api/grc/findings/${fId}`, { token: adm4 })).json?.finding?.status === 'Em tratamento');
+check('GRC: submeter exige evidência', (await api(`/api/grc/actions/${pa.json.id}/submit`, { method: 'POST', token: red, body: {} })).status === 400);
+check('GRC: responsável submete o plano concluído', (await api(`/api/grc/actions/${pa.json.id}/submit`, { method: 'POST', token: red, body: { evidenceRef: 'Relatório de revisão Q4 assinado' } })).json?.status === 'Em validação');
+check('GRC: quem executou não valida (independência)', (await api(`/api/grc/actions/${pa.json.id}/validate`, { method: 'POST', token: red, body: { effective: true, notes: 'auto-validação' } })).status === 403);
+check('GRC: validação independente conclui o plano', (await api(`/api/grc/actions/${pa.json.id}/validate`, { method: 'POST', token: adm4, body: { effective: true, notes: 'Evidência conferida em amostra' } })).json?.status === 'Concluído');
+check('GRC: sem teste de follow-up não encerra', (await api(`/api/grc/findings/${fId}/close`, { method: 'POST', token: adm4, body: { notes: 'plano concluído' } })).status === 409);
+const fu = await api(`/api/controls/${ctl2.id}/tests`, { method: 'POST', token: adm4, body: { testDate: '2026-12-05', population: 500, exceptions: 1, followUpOfFindingId: fId } });
+check('GRC: teste de follow-up conforme sem nova constatação', fu.json?.complianceStatus === 'Conforme' && fu.json?.finding === null, JSON.stringify(fu.json));
+check('GRC: constatação encerrada após follow-up', (await api(`/api/grc/findings/${fId}/close`, { method: 'POST', token: adm4, body: { notes: 'Follow-up conforme (98%)' } })).json?.status === 'Encerrada');
+
+const rcls = (await api('/api/grc/reclassifications', { token: adm4 })).json;
+const rclAuto = rcls.find((r) => r.automatic && r.findingId === fId);
+check('GRC: não conformidade abre reclassificação do risco ligado', Boolean(rclAuto) && rclAuto.status === 'Por analisar' && rclAuto.trigger === 'Nova constatação', JSON.stringify(rcls.slice(0, 2)));
+const prop = await api(`/api/grc/reclassifications/${rclAuto.id}/propose`, { method: 'POST', token: red, body: { proposedLikelihood: 4, proposedImpact: 4, justification: 'Controlo de revisão de acessos falhou duas vezes' } });
+check('GRC: proposta de reclassificação com direcção e alçada', prop.json?.status === 'Proposta' && prop.json?.direction && prop.json?.requiredAuthority === 'Direcção', JSON.stringify(prop.json));
+check('GRC: quem propôs não valida tecnicamente', (await api(`/api/grc/reclassifications/${rclAuto.id}/review`, { method: 'POST', token: red, body: { approve: true, notes: 'ok ok' } })).status === 403);
+check('GRC: não decide antes da validação técnica', (await api(`/api/grc/reclassifications/${rclAuto.id}/decide`, { method: 'POST', token: adm4, body: { approve: true, notes: 'ok ok' } })).status === 409);
+check('GRC: validação técnica', (await api(`/api/grc/reclassifications/${rclAuto.id}/review`, { method: 'POST', token: adm4, body: { approve: true, notes: 'Critérios de P e I confirmados' } })).json?.status === 'Validada tecnicamente');
+check('GRC: quem propôs não aprova', (await api(`/api/grc/reclassifications/${rclAuto.id}/decide`, { method: 'POST', token: red, body: { approve: true, notes: 'aprovo' } })).status === 403);
+const dec = await api(`/api/grc/reclassifications/${rclAuto.id}/decide`, { method: 'POST', token: adm4, body: { approve: true, notes: 'Aprovado pela Direcção' } });
+check('GRC: alçada aprova e o risco é reclassificado', dec.json?.status === 'Aprovada');
+const gResid = (await api('/api/risks/residual', { token: adm4 })).json.find((r) => r.id === rclAuto.riskId);
+check('GRC: risco com novo residual e data de revisão', gResid?.residual?.score === 16 && Boolean(gResid?.lastReviewedAt), JSON.stringify(gResid?.residual));
+check('GRC: nova reclassificação aceite depois da decisão', (await api('/api/grc/reclassifications', { method: 'POST', token: adm4, body: { riskId: rclAuto.riskId, trigger: 'Revisão periódica', triggerDetail: 'revisão anual' } })).status === 201);
+check('GRC: segunda reclassificação em curso recusada', (await api('/api/grc/reclassifications', { method: 'POST', token: adm4, body: { riskId: rclAuto.riskId, trigger: 'Revisão periódica', triggerDetail: 'revisão anual' } })).status === 409);
+const hiRisk = (await api('/api/risks/residual', { token: adm4 })).json.find((r) => r.id !== rclAuto.riskId && (r.residual?.score ?? r.inherent.score) >= 12);
+if (hiRisk) {
+  const gM2 = await api('/api/grc/reclassifications', { method: 'POST', token: adm4, body: { riskId: hiRisk.id, trigger: 'Alteração regulatória', triggerDetail: 'Nova norma do regulador', proposedLikelihood: 2, proposedImpact: 3, justification: 'Novos controlos implementados reduzem a probabilidade' } });
+  check('GRC: proposta manual directa', gM2.status === 201 && gM2.json?.status === 'Proposta' && gM2.json?.direction === 'Reduzir', JSON.stringify(gM2.json));
+  await api(`/api/grc/reclassifications/${gM2.json.id}/review`, { method: 'POST', token: red, body: { approve: true, notes: 'Validado pela segurança' } });
+  const d2 = await api(`/api/grc/reclassifications/${gM2.json.id}/decide`, { method: 'POST', token: red, body: { approve: true, notes: 'aprovo' } });
+  check('GRC: alçada insuficiente (gerência em risco alto) recusada', d2.status === 403 && /Alçada/.test(d2.json?.error || ''), JSON.stringify(d2.json));
+}
+check('GRC: matriz de alçadas com falhas de intervalo recusada', (await api('/api/grc/authority-matrix', { method: 'PUT', token: adm4, body: { rows: [{ decisionType: 'Reclassificação de risco', minScore: 1, maxScore: 10, authority: 'Gerência', roleCodes: [] }] } })).status === 400);
+check('GRC: perfil inexistente na matriz recusado', (await api('/api/grc/authority-matrix', { method: 'PUT', token: adm4, body: { rows: [{ decisionType: 'Reclassificação de risco', minScore: 1, maxScore: 25, authority: 'Gerência', roleCodes: ['nao_existe'] }] } })).status === 400);
+check('GRC: colaborador não altera a metodologia', (await api('/api/grc/methodology', { method: 'PATCH', token: colabTok, body: { thresholds: { compliant: 95, review: 85 } } })).status === 403);
+check('GRC: limiares incoerentes recusados', (await api('/api/grc/methodology', { method: 'PATCH', token: adm4, body: { thresholds: { compliant: 80, review: 90 } } })).status === 400);
+check('GRC: metodologia com critérios de P e I', (await api('/api/grc/methodology', { token: adm4 })).json?.impactCriteria?.length === 5);
+
+const gen = await api('/api/grc/plan/generate', { method: 'POST', token: adm4, body: { year: 2027 } });
+check('GRC: plano anual gerado pelo risco', gen.status === 201 && gen.json?.created >= 4, JSON.stringify(gen.json));
+check('GRC: plano não duplica ao gerar de novo', (await api('/api/grc/plan/generate', { method: 'POST', token: adm4, body: { year: 2027 } })).json?.created === 0);
+const plan27 = (await api('/api/grc/plan?year=2027', { token: adm4 })).json;
+check('GRC: controlo crítico testado trimestralmente', plan27.filter((p) => p.controlId === ctl2.id).length === 4);
+check('GRC: adiar exige justificação', (await api(`/api/grc/plan/${plan27[0].id}`, { method: 'PATCH', token: adm4, body: { status: 'Adiada' } })).status === 400);
+
+const kl = (await api('/api/grc/kris', { token: adm4 })).json;
+check('GRC: KRIs automáticos calculados', kl?.some((k) => k.source === 'privileged_without_mfa' && k.currentValue !== null), JSON.stringify(kl?.map((k) => [k.code, k.currentValue])));
+check('GRC: KRI com limiar crítico menos severo recusado', (await api('/api/grc/kris', { method: 'POST', token: adm4, body: { name: 'Disponibilidade core', direction: 'Menor é pior', warningThreshold: 95, criticalThreshold: 99 } })).status === 400);
+const kri = await api('/api/grc/kris', { method: 'POST', token: adm4, body: { name: 'Disponibilidade do core', direction: 'Menor é pior', unit: '%', warningThreshold: 99.5, criticalThreshold: 99, frequency: 'Mensal' } });
+check('GRC: KRI manual criado', kri.status === 201 && /^KRI-\d{3}$/.test(kri.json?.code || ''));
+check('GRC: medição manual classificada', (await api(`/api/grc/kris/${kri.json.id}/measurements`, { method: 'POST', token: adm4, body: { value: 98.7 } })).json?.level === 'Crítico');
+check('GRC: KRI automático não aceita medição manual', (await api(`/api/grc/kris/${kl.find((k) => k.source !== 'manual').id}/measurements`, { method: 'POST', token: adm4, body: { value: 1 } })).status === 409);
+
+const vr = (await api('/api/grc/vendor-risk', { token: adm4 })).json;
+const v1 = vr.vendors[0];
+check('GRC: avaliação de terceiro exige todos os critérios', (await api(`/api/grc/vendors/${v1.id}/assessments`, { method: 'POST', token: adm4, body: { scores: { 'Criticidade do serviço': 5 } } })).status === 400);
+const va = await api(`/api/grc/vendors/${v1.id}/assessments`, { method: 'POST', token: adm4, body: { scores: Object.fromEntries(vr.criteria.map((c) => [c, 4])), dataAccess: 'Dados pessoais' } });
+check('GRC: risco de terceiro classificado com próxima revisão', va.status === 201 && va.json?.level === 'Alto' && va.json?.score === 80, JSON.stringify(va.json));
+
+const dr = await api('/api/grc/dr-plans', { method: 'POST', token: adm4, body: { name: 'Recuperação do core segurador', serviceName: 'Core segurador', rtoHours: 4, rpoHours: 1, strategy: 'Réplica no site secundário', testFrequency: 'Semestral' } });
+check('GRC: plano de DR registado', dr.status === 201 && /^DRP-\d{3}$/.test(dr.json?.code || ''));
+const drt = await api(`/api/grc/dr-plans/${dr.json.id}/tests`, { method: 'POST', token: adm4, body: { testDate: '2026-12-01', result: 'Sucesso parcial', achievedRtoHours: 6, achievedRpoHours: 1, notes: 'Restauro da base de dados demorou mais do que o previsto' } });
+check('GRC: teste de DR fora do RTO abre não conformidade', drt.json?.finding?.classification === 'Não conformidade' && drt.json?.plan?.nextTestDue === '2027-06-01', JSON.stringify(drt.json?.plan));
+
+const dash = (await api('/api/grc/monitoring-dashboard?year=2027', { token: adm4 })).json;
+check('GRC: painel de monitorização', dash?.findings?.total >= 3 && dash?.findings?.byClassification?.length && Array.isArray(dash?.byProcess) && dash?.plan?.total >= 4 && dash?.reclassifications?.approved >= 1, JSON.stringify(dash?.findings));
+
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

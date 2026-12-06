@@ -78,6 +78,13 @@
       "when": 1796587327945,
       "tag": "0010_software_inventory",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796599215713,
+      "tag": "0011_grc_monitoring",
+      "breakpoints": true
     }
   ]
 }
