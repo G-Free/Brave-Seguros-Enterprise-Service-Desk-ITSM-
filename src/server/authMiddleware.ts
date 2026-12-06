@@ -23,6 +23,10 @@ export interface AuthenticatedUser {
   status: string;
   mfaEnabled: boolean;
   mustChangePassword: boolean;
+  /** Administration rights (super admin, `*`, system or identity administration). */
+  privileged: boolean;
+  /** Privileged account without a second factor: only MFA enrolment is allowed until it is set up. */
+  mfaSetupRequired: boolean;
   roleId: number;
   roleCode: string;
   roleName: string;
@@ -57,6 +61,9 @@ async function buildContext(user: typeof users.$inferSelect): Promise<Authentica
   // Authorisation is derived ONLY from the stored role — never from the email address.
   const roleCode = roleRow?.code || 'employee';
   const isSuperUser = roleCode === 'super_admin';
+  const perms = roleRow?.permissionsJson || {};
+  const privileged =
+    isSuperUser || Boolean(perms['*']) || hasPermission(perms, 'system-admin', 'admin') || hasPermission(perms, 'user-access', 'admin');
   const effectivePermissions = isSuperUser
     ? { '*': ['*', 'view', 'create', 'edit', 'delete', 'approve', 'export', 'admin'] }
     : roleRow?.permissionsJson || {};
@@ -71,6 +78,8 @@ async function buildContext(user: typeof users.$inferSelect): Promise<Authentica
     status: user.status,
     mfaEnabled: user.mfaEnabled,
     mustChangePassword: user.mustChangePassword,
+    privileged,
+    mfaSetupRequired: privileged && !user.mfaEnabled,
     roleId: user.roleId,
     roleCode,
     roleName: roleRow?.name || 'Colaborador',
@@ -119,6 +128,7 @@ export function readCookie(header: string | undefined, name: string): string {
 }
 
 export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (req.authUser) return next(); // already authenticated by authenticateFirst for this request
   try {
     await ensureSeeded();
     const authHeader = req.headers.authorization;
@@ -158,6 +168,15 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
       }
     }
 
+    // Privileged accounts must have a second factor: until it is enrolled, only enrolment is allowed.
+    if (authUser.mfaSetupRequired) {
+      const path = (req.originalUrl || '').split('?')[0];
+      const allowed = ['/api/auth/me', '/api/auth/logout', '/api/auth/mfa/setup', '/api/auth/mfa/confirm', '/api/auth/preferences'];
+      if (!allowed.includes(path)) {
+        return res.status(403).json({ error: 'Perfis de administração exigem MFA. Configure o segundo factor para continuar.', code: 'MFA_SETUP_REQUIRED' });
+      }
+    }
+
     req.authUser = authUser;
     next();
   } catch (err) {
@@ -181,4 +200,26 @@ export const requirePermission = (moduleKey: string, operation: string) => {
       error: `Permissão insuficiente: o perfil "${req.authUser.roleName}" não possui autorização "${operation}" em ${moduleKey}.`,
     });
   };
+};
+
+/**
+ * Paths that authenticate by other means (login itself, machine keys checked inside the handler).
+ * Everything else is authenticated BEFORE body validation, so anonymous callers learn nothing
+ * about request schemas and cost no parsing work.
+ */
+const PUBLIC_PATHS = new Set([
+  '/auth/status',
+  '/auth/login',
+  '/auth/bootstrap-admin',
+  '/auth/demo-login',
+  '/auth/recover-password',
+  '/integrations/inbound-request',
+  '/integrations/inbound-email',
+  '/integrations/email/poll',
+  '/events/ingest',
+]);
+
+export const authenticateFirst = (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (req.method === 'OPTIONS' || PUBLIC_PATHS.has(req.path)) return next();
+  return requireAuth(req, res, next);
 };

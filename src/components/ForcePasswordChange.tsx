@@ -29,7 +29,7 @@ export const ForcePasswordChange: React.FC<{ user: AuthUser; onDone: () => Promi
     { ok: next.length >= 10, label: 'Pelo menos 10 caracteres' },
     { ok: [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(next)).length >= 3, label: '3 tipos: minúsculas, maiúsculas, números, símbolos' },
     { ok: next.length > 0 && next === confirm, label: 'Confirmação igual' },
-    { ok: next.length > 0 && next !== current, label: 'Diferente da palavra-passe temporária' },
+    { ok: next.length > 0 && next !== current, label: 'Diferente da palavra-passe actual' },
   ];
 
   const submit = async (e: React.FormEvent) => {
@@ -60,11 +60,11 @@ export const ForcePasswordChange: React.FC<{ user: AuthUser; onDone: () => Promi
         <div>
           <h1 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><KeyRound className="w-5 h-5 text-amber-600" /> Defina a sua palavra-passe</h1>
           <p className="text-xs text-slate-600 mt-1">
-            Olá {user.fullName.split(' ')[0]}. A sua conta usa uma palavra-passe temporária atribuída pelo administrador. Para continuar, escolha uma palavra-passe pessoal que só você conhece.
+            Olá {user.fullName.split(' ')[0]}. A sua palavra-passe actual é temporária ou foi considerada comprometida. Para continuar, escolha uma palavra-passe pessoal que só você conhece.
           </p>
         </div>
         {error && <p className="text-xs p-3 rounded-xl bg-red-50 text-red-700">{error}</p>}
-        <label className="block text-xs font-semibold text-slate-700">Palavra-passe temporária
+        <label className="block text-xs font-semibold text-slate-700">Palavra-passe actual
           <input type="password" required autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
         </label>
         <label className="block text-xs font-semibold text-slate-700">Nova palavra-passe

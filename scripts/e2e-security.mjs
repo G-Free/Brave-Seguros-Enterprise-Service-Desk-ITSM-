@@ -39,7 +39,10 @@ async function upload(path, token, fileName, content, headers = {}) {
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@braveseguros.co.ao';
-const ADMIN_PWD = process.env.ADMIN_PASSWORD || 'Brave#Seguros-Admin-2026';
+// No password lives in the repository: a fresh database gets a random one for this run.
+const ADMIN_PWD = process.env.ADMIN_PASSWORD || `Adm#${crypto.randomBytes(12).toString('base64url')}9a`;
+let ADMIN_MFA = process.env.ADMIN_MFA_SECRET || '';
+const usedAdminCodes = new Set();
 let pass = 0, fail = 0;
 const check = (name, cond, extra = '') => {
   if (cond) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.log(`  ✗ ${name} ${extra}`); }
@@ -60,14 +63,27 @@ async function api(path, { method = 'GET', token, body, raw, headers = {} } = {}
 }
 // RFC 6238 helper for MFA test
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-function totp(secret) {
+function totp(secret, offset = 0) {
   let bits = 0, val = 0; const out = [];
   for (const c of secret) { val = (val << 5) | B32.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } }
-  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offset));
   const h = crypto.createHmac('sha1', Buffer.from(out)).update(msg).digest(); const o = h[19] & 15;
   return ((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).toString().padStart(6, '0');
 }
 
+// Each MFA code is single-use: hand out a fresh one (the server accepts the previous, current and next step).
+async function adminCode() {
+  for (;;) {
+    for (const off of [0, 1, -1]) {
+      const c = totp(ADMIN_MFA, off);
+      if (!usedAdminCodes.has(c)) { usedAdminCodes.add(c); return c; }
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+async function adminLogin() {
+  return (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD, mfaCode: await adminCode() } })).json?.token;
+}
 console.log(`E2E against ${BASE}`);
 console.log('[Plataforma]');
 const hl = await api('/api/health');
@@ -76,7 +92,7 @@ const st = await api('/api/auth/status');
 check('demo desactivado em produção', st.json?.demoProfilesAllowed === false && st.json?.demoProfiles?.length === 0);
 check('demo-login bloqueado', (await api('/api/auth/demo-login', { method: 'POST', body: { userId: 1 } })).status === 403);
 check('JSON malformado → 400', (await api('/api/auth/login', { method: 'POST', raw: '{bad' })).status === 400);
-check('endpoint inexistente → 404 JSON', (await api('/api/nao-existe')).status === 404);
+check('endpoint inexistente sem sessão → 401 (autenticação primeiro)', (await api('/api/nao-existe')).status === 401);
 check('Cache-Control no-store na API', (await api('/api/health')).headers.get('cache-control') === 'no-store');
 
 console.log('[Bootstrap & autenticação]');
@@ -88,8 +104,29 @@ if (st.json?.hasPasswordConfigured === false) {
   admin = bs.json?.token;
   check('bootstrap repetido → 409', (await api('/api/auth/bootstrap-admin', { method: 'POST', body: { email: 'x@y.ao', password: ADMIN_PWD, setupToken: process.env.BOOTSTRAP_TOKEN } })).status === 409);
 } else {
-  admin = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+  admin = await adminLogin();
 }
+console.log('[MFA obrigatório para administração]');
+const meMfa = await api('/api/auth/me', { token: admin });
+if (!ADMIN_MFA) {
+  check('admin sem MFA: sessão marcada para configurar MFA', meMfa.json?.user?.mfaSetupRequired === true && meMfa.json?.user?.privileged === true);
+  const blockedMfa = await api('/api/lookups', { token: admin });
+  check('admin sem MFA: resto da plataforma bloqueado', blockedMfa.status === 403 && blockedMfa.json?.code === 'MFA_SETUP_REQUIRED');
+  const setupA = await api('/api/auth/mfa/setup', { method: 'POST', token: admin, body: {} });
+  ADMIN_MFA = setupA.json?.secret;
+  const confA = await api('/api/auth/mfa/confirm', { method: 'POST', token: admin, body: { code: await adminCode() } });
+  check('admin activa MFA e fica desbloqueado', confA.status === 200 && (await api('/api/lookups', { token: admin })).status === 200);
+}
+// Hand the admin MFA secret (and the codes already spent) to the attack simulation that runs next.
+const fsMod = await import('node:fs');
+const saveState = () => process.env.E2E_STATE_FILE && fsMod.writeFileSync(process.env.E2E_STATE_FILE, JSON.stringify({ mfa: ADMIN_MFA, used: [...usedAdminCodes] }), { mode: 0o600 });
+saveState();
+process.on('exit', saveState);
+check('admin não pode desactivar o MFA', (await api('/api/auth/mfa/disable', { method: 'POST', token: admin, body: { code: await adminCode() } })).status === 409);
+const noCode = await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } });
+check('login do admin exige código MFA', noCode.json?.mfaRequired === true && !noCode.json?.token);
+check('endpoint inexistente com sessão → 404 JSON', (await api('/api/nao-existe', { token: admin })).status === 404);
+check('pedido anónimo é recusado antes da validação (401, não 400)', (await api('/api/tickets', { method: 'POST', body: { title: 1 } })).status === 401);
 const me = await api('/api/auth/me', { token: admin });
 check('admin autenticado como super_admin', me.json?.user?.roleCode === 'super_admin');
 const bad1 = await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: 'errada' } });
@@ -189,7 +226,7 @@ check('token revogado após logout', (await api('/api/auth/me', { token: l2.json
 check('outras sessões também revogadas', (await api('/api/auth/me', { token: emp })).status === 401);
 
 console.log('[Sessão em cookie HttpOnly & CSRF]');
-const ck = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PWD }) });
+const ck = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PWD, mfaCode: await adminCode() }) });
 const setCookie = ck.headers.get('set-cookie') || '';
 const ckBody = await ck.json();
 check('login de browser define cookie HttpOnly SameSite=Strict', /bs_session=bs_/.test(setCookie) && /HttpOnly/i.test(setCookie) && /SameSite=Strict/i.test(setCookie));
@@ -202,7 +239,7 @@ const csrf2 = await fetch(BASE + '/api/notifications/read-all', { method: 'POST'
 check('escrita por cookie com cabeçalho anti-CSRF → 200', csrf2.status === 200);
 
 console.log('[Validação Zod, paginação, numeração, cabeçalhos]');
-const adm2 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+const adm2 = await adminLogin();
 check('tipo inválido rejeitado (title objecto) → 400', (await api('/api/tickets', { method: 'POST', token: adm2, body: { title: { $ne: 1 }, description: 'x', category: 'y' } })).status === 400);
 check('email inválido rejeitado → 400', (await api('/api/users', { method: 'POST', token: adm2, body: { email: 'nao-email', fullName: 'X Y', roleId: 1 } })).status === 400);
 const ml = await api('/api/users', { method: 'POST', token: adm2, body: { email: `mass.${stamp}@brave.co.ao`, fullName: 'Mass Assign', roleId: role('employee').id, tokenVersion: 99, passwordHash: 'x', status: 'Activo' } });
@@ -224,7 +261,7 @@ for (let i = 0; i < 11; i++) last = await api('/api/auth/login', { method: 'POST
 check('rate limit partilhado por conta (11.º pedido → 429)', last.status === 429, String(last.status));
 
 console.log('[Módulo Utilizadores & Acessos]');
-const adm3 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+const adm3 = await adminLogin();
 const u1Email = `novo.${stamp}@brave.co.ao`;
 const u1 = await api('/api/users', { method: 'POST', token: adm3, body: { email: u1Email, fullName: 'Novo Colaborador', roleId: role('employee').id } });
 check('criação sem palavra-passe gera temporária forte', u1.status === 201 && /^Bs.{14}$/.test(u1.json?.temporaryPassword || '') && u1.json?.mustChangePassword === true);
@@ -267,7 +304,7 @@ check('remove perfil sem utilizadores', (await api(`/api/roles/${cr.json.id}`, {
 check('perfil de sistema não removível', (await api(`/api/roles/${role('employee').id}`, { method: 'DELETE', token: adm3 })).status === 400);
 
 console.log('[Documentos: fichas, comprovativos e evidências]');
-const adm4 = (await api('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PWD } })).json?.token;
+const adm4 = await adminLogin();
 const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 const tA = await api('/api/tickets', { method: 'POST', token: adm4, body: { title: 'Pedido com ficha', description: 'x', category: 'Acessos' } });
 const up1 = await upload(`/api/attachments?entityType=ticket&entityId=${tA.json.id}&category=${encodeURIComponent('Ficha assinada')}`, adm4, 'Ficha assinada.pdf', pdf);
@@ -397,7 +434,11 @@ check('colaborador sem acesso à formação', (await api('/api/trainings', { tok
 console.log('[Políticas & normativos, ticket como entrada única]');
 const redEmail = `redactor.${stamp}@brave.co.ao`;
 await api('/api/users', { method: 'POST', token: adm4, body: { email: redEmail, fullName: 'Redactor GRC', roleId: role('sec_manager').id, initialPassword: tempPwd } });
-const red = await firstLogin(redEmail, tempPwd, empPwd);
+const red0 = await firstLogin(redEmail, tempPwd, empPwd);
+check('perfil de segurança sem MFA fica bloqueado', (await api('/api/policies', { token: red0 })).json?.code === 'MFA_SETUP_REQUIRED');
+const redSetup = await api('/api/auth/mfa/setup', { method: 'POST', token: red0, body: {} });
+await api('/api/auth/mfa/confirm', { method: 'POST', token: red0, body: { code: totp(redSetup.json.secret) } });
+const red = red0;
 const pol = await api('/api/policies', { method: 'POST', token: red, body: { docType: 'Política', title: 'Política de Teste e2e', content: '# Objectivo\nTeste.', audience: 'Todos', requiresAck: true } });
 check('cria política em rascunho', pol.status === 201 && pol.json?.status === 'Rascunho' && /^POL-\d{4}-\d{3}$/.test(pol.json?.code || ''), JSON.stringify(pol.json));
 check('colaborador não gere normativos', (await api('/api/policies', { method: 'POST', token: colabTok, body: { title: 'x x x' } })).status === 403);

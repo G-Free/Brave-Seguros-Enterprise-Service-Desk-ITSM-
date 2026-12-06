@@ -42,9 +42,20 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
 }
 
+/**
+ * SHA-256 of passwords that were ever published (test fixtures, documentation). A credential that
+ * appears in a repository must be treated as compromised: it is refused as a new password and,
+ * if still in use, the account is forced to change it at the next login. Only hashes are kept here.
+ */
+const PUBLISHED_PASSWORD_SHA256 = new Set(['a648a24e6efae879ea148ccc9368d4325e437fe6793067849d21fb30fd4feeec']);
+export function isPublishedPassword(password: string): boolean {
+  return PUBLISHED_PASSWORD_SHA256.has(crypto.createHash('sha256').update(String(password)).digest('hex'));
+}
+
 /** Password policy aligned with the seeded `passwordMinLength: 10` security setting. */
 export function validatePasswordPolicy(password: string | undefined | null): string | null {
   const pwd = String(password || '');
+  if (isPublishedPassword(pwd)) return 'Esta palavra-passe foi publicada e é considerada comprometida. Escolha outra.';
   if (pwd.length < 10) return 'A palavra-passe deve ter pelo menos 10 caracteres.';
   if (pwd.length > 128) return 'A palavra-passe excede 128 caracteres.';
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(pwd)).length;

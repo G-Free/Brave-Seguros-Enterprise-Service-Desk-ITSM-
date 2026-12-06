@@ -20,6 +20,7 @@ import { BraveLogo, ToastContainer } from './components/BrandUI';
 import { APP_BRAND, APP_NAME, APP_TAGLINE } from './lib/brand';
 import { AuthScreen } from './components/AuthScreen';
 import { ForcePasswordChange } from './components/ForcePasswordChange';
+import { ForceMfaSetup } from './components/ForceMfaSetup';
 import { GlobalShell } from './components/GlobalShell';
 import { HubCentral } from './components/HubCentral';
 import { BrandLoader, ModuleOpening } from './components/BrandLoader';
@@ -94,7 +95,7 @@ export default function App() {
 
   const hydrateSession = useCallback(async () => {
     const meFirst = await apiFetch<{ user: AuthUser }>('/api/auth/me');
-    if (meFirst.user.mustChangePassword) {
+    if (meFirst.user.mustChangePassword || meFirst.user.mfaSetupRequired) {
       // Temporary password: only the password-change screen is available until it is replaced.
       setAuthUser(meFirst.user);
       setLookups(null);
@@ -177,7 +178,7 @@ export default function App() {
     setActiveModule(navTarget(mod) as ModuleId);
   }, []);
 
-  const publishedPolicies = usePublishedPolicies(Boolean(authUser && !authUser.mustChangePassword && authUser.id));
+  const publishedPolicies = usePublishedPolicies(Boolean(authUser && !authUser.mustChangePassword && !authUser.mfaSetupRequired && authUser.id));
 
   useEffect(() => {
     document.title = APP_NAME;
@@ -199,6 +200,22 @@ export default function App() {
           onDone={async () => {
             await hydrateSession();
             notify('success', 'Palavra-passe definida', 'Bem-vindo à plataforma.');
+          }}
+          onLogout={handleLogout}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  if (authUser?.mfaSetupRequired) {
+    return (
+      <>
+        <ForceMfaSetup
+          user={authUser}
+          onDone={async () => {
+            await hydrateSession();
+            notify('success', 'MFA activo', 'A sua conta passa a exigir o código do autenticador.');
           }}
           onLogout={handleLogout}
         />

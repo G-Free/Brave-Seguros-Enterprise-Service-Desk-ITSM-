@@ -7,6 +7,7 @@
  * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
  */
 import { Router } from 'express';
+import { authenticateFirst } from './authMiddleware.ts';
 import { router as authRoutes } from './routes/auth.ts';
 import { router as hubRoutes } from './routes/hub.ts';
 import { router as serviceDeskRoutes } from './routes/serviceDesk.ts';
@@ -29,6 +30,7 @@ import { router as deliveryRoutes } from './routes/delivery.ts';
 
 /** Composition root: one router per ITSM module (see src/server/routes). */
 export const apiRouter = Router();
+apiRouter.use(authenticateFirst);
 apiRouter.use(authRoutes);
 apiRouter.use(hubRoutes);
 apiRouter.use(serviceDeskRoutes);

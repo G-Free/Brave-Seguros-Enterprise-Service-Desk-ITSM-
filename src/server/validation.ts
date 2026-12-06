@@ -21,7 +21,7 @@ const email = z.string().trim().toLowerCase().email().max(254);
 const idLike = z.union([z.number().int().nonnegative(), z.string().regex(/^\d{0,12}$/), z.null()]);
 const numLike = z.union([z.number().finite(), z.string().regex(/^-?\d{1,15}(\.\d{1,6})?$/), z.literal('')]);
 const boolLike = z.union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')]);
-const jsonLike = z.union([z.array(z.unknown()).max(500), z.record(z.unknown())]);
+const jsonLike = z.union([z.array(z.unknown()).max(500), z.record(z.string(), z.unknown())]);
 const scalar = z.union([text(), z.number().finite(), z.boolean(), z.null()]);
 
 const BOOL_FIELDS = new Set([
@@ -96,7 +96,7 @@ const STRICT: Record<string, ZodTypeAny> = {
   }).strip(),
   'POST /integrations-hub/send-email': z.object({ to: email, subject: z.string().max(300).optional(), body: z.string().max(50_000).optional(), testSmtpConnection: z.boolean().optional() }).strip(),
   'POST /integrations-hub/outbound-dispatch': z.object({ serviceRequestId: idLike.optional(), customUrl: z.string().url().max(2048).optional().or(z.literal('')) }).strip(),
-  'POST /integrations/inbound-request': z.record(z.unknown()).refine((o) => Object.keys(o).length <= 100, 'Payload demasiado grande.'),
+  'POST /integrations/inbound-request': z.record(z.string(), z.unknown()).refine((o) => Object.keys(o).length <= 100, 'Payload demasiado grande.'),
   'POST /integrations/inbound-email': z
     .object({
       rawMime: z.string().max(6_000_000).optional(),
@@ -108,7 +108,7 @@ const STRICT: Record<string, ZodTypeAny> = {
       bodyHtml: z.string().max(400_000).optional(),
       messageId: z.string().max(300).optional(),
       inReplyTo: z.string().max(300).optional(),
-      headers: z.record(z.string().max(2000)).optional(),
+      headers: z.record(z.string(), z.string().max(2000)).optional(),
       attachments: z
         .array(z.union([z.string().max(300), z.object({ fileName: z.string().max(200), contentType: z.string().max(120).optional(), contentBase64: z.string().max(6_000_000) })]))
         .max(20)

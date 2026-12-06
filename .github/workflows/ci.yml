@@ -51,6 +51,11 @@ jobs:
         run: |
           node scripts/serve-function.mjs 3100 &
           for i in $(seq 1 30); do curl -sf localhost:3100/api/health && break; sleep 1; done
+          # Random admin password per run (none is stored in the repository); MFA secret shared via a temp file.
+          export ADMIN_PASSWORD="Adm#$(openssl rand -base64 18 | tr -d '/+=')9a"
+          export E2E_STATE_FILE="$RUNNER_TEMP/e2e-state.json"
           BASE_URL=http://localhost:3100 BOOTSTRAP_TOKEN=ci-bootstrap-token node scripts/e2e-security.mjs
-      - name: Dependency audit (high+)
-        run: npm audit --omit=dev --audit-level=high || true
+          echo "--- Simulated attacks ---"
+          BASE_URL=http://localhost:3100 BOOTSTRAP_TOKEN=ci-bootstrap-token node scripts/security-probe.mjs
+      - name: Dependency audit (fails on any known vulnerability)
+        run: npm audit --audit-level=low

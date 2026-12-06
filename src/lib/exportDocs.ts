@@ -10,7 +10,7 @@ import { APP_NAME, ORGANIZATION_NAME } from './brand';
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import QRCode from 'qrcode';
-import * as XLSX from 'xlsx';
+import { buildXlsx } from './xlsxWriter';
 
 export interface DocumentExportPayload {
   title: string;
@@ -144,11 +144,16 @@ export async function exportCorporatePdf(payload: DocumentExportPayload): Promis
 }
 
 export function exportCorporateExcel(payload: DocumentExportPayload) {
-  const wsData = [payload.columns, ...payload.rows];
-  const ws = XLSX.utils.aoa_to_sheet(wsData);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Dados');
-  XLSX.writeFile(wb, `${payload.reference.replace(/[^a-zA-Z0-9_-]/g, '_')}.xlsx`);
+  const bytes = buildXlsx([payload.columns, ...payload.rows]);
+  const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${payload.reference.replace(/[^a-zA-Z0-9_-]/g, '_')}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
 export function exportCorporateCsv(payload: DocumentExportPayload) {
