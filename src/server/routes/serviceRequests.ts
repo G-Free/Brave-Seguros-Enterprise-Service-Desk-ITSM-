@@ -30,6 +30,7 @@ import {
   tickets,
   canAccessTicket,
   serviceCatalog,
+  slaPolicies,
 } from './shared.ts';
 import { addTicketHistory, createLinkedTicket, syncTicketStatus } from '../ticketLinks.ts';
 import type { AuthRequest } from './shared.ts';
@@ -56,10 +57,42 @@ router.get('/service-requests', requireAuth, requirePermission('service-requests
   await sendPage(req, res, serviceRequests, desc(serviceRequests.createdAt), where);
 });
 
+/** Published catalogue for the request form: services and the requests each one offers. */
+router.get('/service-requests/catalog', requireAuth, requirePermission('service-requests', 'create'), async (_req, res) => {
+  const rows = await db
+    .select({
+      id: serviceCatalog.id,
+      code: serviceCatalog.code,
+      name: serviceCatalog.name,
+      category: serviceCatalog.category,
+      description: serviceCatalog.description,
+      approvalRequired: serviceCatalog.approvalRequired,
+      estimatedCost: serviceCatalog.estimatedCost,
+      requestOfferings: serviceCatalog.requestOfferingsJson,
+      fulfillmentTasks: serviceCatalog.fulfillmentTasksJson,
+      slaName: slaPolicies.name,
+      slaResolutionMinutes: slaPolicies.resolutionMinutes,
+    })
+    .from(serviceCatalog)
+    .leftJoin(slaPolicies, eq(serviceCatalog.slaPolicyId, slaPolicies.id))
+    .where(eq(serviceCatalog.publicationStatus, 'Publicado'))
+    .orderBy(serviceCatalog.category, serviceCatalog.name);
+  res.json(rows.map((r) => ({ ...r, fulfillmentTasks: r.fulfillmentTasks.length })));
+});
+
 router.post('/service-requests', validate('POST /service-requests'), requireAuth, requirePermission('service-requests', 'create'), async (req: AuthRequest, res) => {
   try {
     const body = req.body;
     const user = req.authUser!;
+    // A catalogue item fixes what can be asked: one of its offerings, or the service itself.
+    if (body.catalogItemId) {
+      const [item] = await db.select().from(serviceCatalog).where(eq(serviceCatalog.id, Number(body.catalogItemId)));
+      if (!item || item.publicationStatus !== 'Publicado') return res.status(400).json({ error: 'Serviço inexistente ou não publicado no catálogo.' });
+      const offerings = item.requestOfferingsJson || [];
+      if (offerings.length) {
+        if (!offerings.includes(String(body.requestType || ''))) return res.status(400).json({ error: `Escolha um dos pedidos disponíveis para ${item.name}.` });
+      } else body.requestType = item.name;
+    }
     if (!body.requestType) return res.status(400).json({ error: 'Tipo de pedido é obrigatório.' });
 
     const total = (await nextSeq('service_requests')) - 1; // concurrency-safe numbering

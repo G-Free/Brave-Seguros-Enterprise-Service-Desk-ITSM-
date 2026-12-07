@@ -1,0 +1,3 @@
+ALTER TABLE "project_risks" ADD COLUMN "escalated_risk_id" integer;--> statement-breakpoint
+ALTER TABLE "service_catalog" ADD COLUMN "request_offerings_json" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "project_risks" ADD CONSTRAINT "project_risks_escalated_risk_id_risks_id_fk" FOREIGN KEY ("escalated_risk_id") REFERENCES "public"."risks"("id") ON DELETE set null ON UPDATE no action;

@@ -202,6 +202,15 @@ export const requirePermission = (moduleKey: string, operation: string) => {
   };
 };
 
+/** Grants access when the profile holds the operation in ANY of the given areas (areas shared by two modules). */
+export const requireAnyPermission = (moduleKeys: string[], operation: string) => {
+  return (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.authUser) return res.status(401).json({ error: 'Utilizador não autenticado.' });
+    if (req.authUser.roleCode === 'super_admin' || moduleKeys.some((m) => hasPermission(req.authUser!.permissions, m, operation))) return next();
+    return res.status(403).json({ error: `Permissão insuficiente: o perfil "${req.authUser.roleName}" não possui autorização "${operation}" em ${moduleKeys.join(' / ')}.` });
+  };
+};
+
 /**
  * Paths that authenticate by other means (login itself, machine keys checked inside the handler).
  * Everything else is authenticated BEFORE body validation, so anonymous callers learn nothing

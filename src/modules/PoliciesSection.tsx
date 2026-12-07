@@ -251,6 +251,11 @@ export const PoliciesSection: React.FC<{
                 {DOC_TYPES.map((t) => <option key={t}>{t}</option>)}
               </select>
             </label>
+            {form.docType === 'Procedimento' && (
+              <p className="sm:col-span-3 text-[11px] text-indigo-700 bg-indigo-50 rounded-lg px-3 py-2 order-last">
+                Aqui ficam os procedimentos que exigem aprovação e confirmação de leitura. Guias técnicos e passo-a-passo de resolução vão para a Base de Conhecimento.
+              </p>
+            )}
             <label className="sm:col-span-2">
               <span className={labelCls}>Título *</span>
               <input required minLength={3} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className={inputCls} placeholder="Ex.: Política de Segurança da Informação" />

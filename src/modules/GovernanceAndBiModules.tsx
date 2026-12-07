@@ -381,11 +381,11 @@ export const ProjectsTasksModule: React.FC<{
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
   sections?: { value: string; options: Array<{ value: string; label: string }>; onChange: (v: string) => void };
-}> = ({ user, onNotify, onOpenExport, sections}) => {
+  onOpenPlan?: () => void;
+}> = ({ user, onNotify, onOpenExport, sections, onOpenPlan }) => {
   const [data, setData] = useState<{ projects: any[]; tasks: any[] }>({ projects: [], tasks: [] });
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
-  const [viewMode, setViewMode] = useState<'kanban' | 'gantt'>('kanban');
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [projForm, setProjForm] = useState({ name: '', objective: '', startDate: '2026-12-01', endDate: '2027-03-31', budget: '10000000' });
   const [taskForm, setTaskForm] = useState({
@@ -475,7 +475,7 @@ export const ProjectsTasksModule: React.FC<{
     <ModuleFrame
       sections={sections}
       title="Project & Task Management"
-      description="Gestão de projectos tecnológicos, marcos, dependências, quadro Kanban interactivo, cronograma Gantt e ligação a mudanças/incidentes."
+      description="Portefólio de projectos de TI, quadro Kanban de tarefas e ligação a mudanças e incidentes. O cronograma, custos e riscos de cada projecto estão em Planeamento & controlo."
       kpis={[
         { label: 'Projectos', value: data.projects.length },
         { label: 'Em Curso', value: data.projects.filter((p) => p.status === 'Em Curso').length, tone: 'indigo' },
@@ -539,21 +539,13 @@ export const ProjectsTasksModule: React.FC<{
       ) : (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setViewMode('kanban')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${viewMode === 'kanban' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
-              >
-                Quadro Kanban
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('gantt')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${viewMode === 'gantt' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
-              >
-                Cronograma Gantt
-              </button>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-bold text-slate-900">Quadro Kanban</span>
+              {onOpenPlan && (
+                <button type="button" onClick={onOpenPlan} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+                  Cronograma (Gantt) em Planeamento &amp; controlo
+                </button>
+              )}
             </div>
 
             <button
@@ -627,7 +619,7 @@ export const ProjectsTasksModule: React.FC<{
             </form>
           )}
 
-          {viewMode === 'kanban' ? (
+          {(
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
               {kanbanCols.map((col) => {
                 const colTasks = data.tasks.filter((t) => t.status === col);
@@ -661,31 +653,6 @@ export const ProjectsTasksModule: React.FC<{
                   </div>
                 );
               })}
-            </div>
-          ) : (
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">Cronograma Gantt — Tarefas & Marcos</h3>
-              <div className="space-y-2.5">
-                {data.tasks.map((tk) => (
-                  <div key={tk.id} className="grid grid-cols-12 items-center gap-3 text-xs">
-                    <div className="col-span-5 truncate font-medium text-slate-800">
-                      {tk.isMilestone ? '◆ ' : ''}{tk.title}
-                    </div>
-                    <div className="col-span-5 bg-slate-100 rounded-lg h-6 overflow-hidden relative">
-                      <div
-                        className={`h-full rounded-lg ${tk.status === 'Concluído' ? 'bg-emerald-600' : 'bg-slate-900'}`}
-                        style={{ width: `${Math.max(12, tk.progressPct)}%` }}
-                      />
-                      <span className="absolute inset-0 flex items-center px-2 text-[10px] font-mono text-white mix-blend-difference">
-                        {tk.startDate} → {tk.dueDate} ({tk.progressPct}%)
-                      </span>
-                    </div>
-                    <div className="col-span-2 text-right">
-                      <StatusTag value={tk.status} />
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
           )}
 

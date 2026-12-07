@@ -93,3 +93,11 @@ SELECT * FROM (VALUES
 ) AS v(code, name, description, unit, direction, warning_threshold, critical_threshold, frequency, source, owner_name)
 WHERE NOT EXISTS (SELECT 1 FROM kris);
 SELECT setval('code_seq_kris', GREATEST((SELECT count(*) FROM kris), 1), (SELECT count(*) FROM kris) > 0);
+
+-- Catálogo & Pedidos: request offerings of each catalogue service (replaces the fixed list of request types)
+UPDATE service_catalog SET request_offerings_json = '["Criação de Utilizador & Permissões","Recuperação de Acessos / MFA","Alteração de perfil de acesso"]'::jsonb WHERE code = 'SRV-IAM-04' AND request_offerings_json = '[]'::jsonb;
+UPDATE service_catalog SET request_offerings_json = '["Instalação de Software Corporativo","Configuração de email / Teams","Apoio presencial ao posto"]'::jsonb WHERE code = 'SRV-USR-10' AND request_offerings_json = '[]'::jsonb;
+UPDATE service_catalog SET request_offerings_json = '["Solicitação de Portátil / Equipamento","Substituição de periférico"]'::jsonb WHERE code = 'SRV-HW-07' AND request_offerings_json = '[]'::jsonb;
+UPDATE service_catalog SET request_offerings_json = '["Acesso a Aplicações Core Seguros","Novo perfil funcional no Core"]'::jsonb WHERE code = 'SRV-CORE-01' AND request_offerings_json = '[]'::jsonb;
+UPDATE service_catalog SET request_offerings_json = '["Configuração de Rede / VPN","Nova ligação de agência"]'::jsonb WHERE code = 'SRV-NET-03' AND request_offerings_json = '[]'::jsonb;
+UPDATE service_catalog SET request_offerings_json = '["Acesso ao Portal de Mediadores"]'::jsonb WHERE code = 'SRV-MED-02' AND request_offerings_json = '[]'::jsonb;

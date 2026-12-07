@@ -126,6 +126,8 @@ export const serviceCatalog = pgTable('service_catalog', {
   dependenciesText: text('dependencies_text').notNull().default(''),
   publicationStatus: text('publication_status').notNull().default('Publicado'), // Publicado | Rascunho | Arquivado
   fulfillmentTasksJson: jsonb('fulfillment_tasks_json').$type<string[]>().notNull().default([]),
+  // Request offerings of the service (what employees can ask for), e.g. "Recuperação de acessos / MFA".
+  requestOfferingsJson: jsonb('request_offerings_json').$type<string[]>().notNull().default([]),
   estimatedCost: numeric('estimated_cost', { precision: 15, scale: 2 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -1096,6 +1098,8 @@ export const projectRisks = pgTable(
     mitigation: text('mitigation').notNull().default(''),
     ownerName: text('owner_name').notNull().default(''),
     status: text('status').notNull().default('Aberto'), // Aberto | Em mitigação | Fechado | Materializado
+    // Escalated to the corporate risk register (IT Risk & Compliance)
+    escalatedRiskId: integer('escalated_risk_id').references(() => risks.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('project_risks_project_idx').on(t.projectId)]

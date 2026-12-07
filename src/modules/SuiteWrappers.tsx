@@ -15,10 +15,12 @@ import { ContractsVendorsModule } from './ContractsVendorsModule';
 import { ItFinancialModule } from './ItFinancialModule';
 import { ProjectsTasksModule } from './GovernanceAndBiModules';
 import { ItOperationsModule } from './InfraAndVendorsModules';
-import { LicensesSection } from './LicensesSection';
 import { BudgetSection, CostAnalysisSection, InvestmentsSection, PurchaseOrdersSection } from './FinanceSections';
 import { ProjectWorkspaceSection } from './ProjectWorkspace';
 import { EventsSection } from './EventsSection';
+import { ServiceRequestModule, SlaManagementModule } from './ItsmCoreModules';
+import { ServiceCatalogModule } from './AssetsAndServicesModules';
+import { can } from '../lib/permissions';
 
 type Common = { user: AuthUser; onNotify: NotifyFn; onOpenExport: (p: DocumentExportPayload) => void };
 
@@ -28,7 +30,7 @@ function useSection<T extends string>(initial: T, options: Array<{ value: T; lab
 }
 
 /** Vendors and contracts, used to fill selectors (empty when the profile cannot see them). */
-function useVendorsContracts() {
+export function useVendorsContracts() {
   const [data, setData] = useState<{ vendors: any[]; contracts: any[] }>({ vendors: [], contracts: [] });
   useEffect(() => {
     apiFetch<any>('/api/contracts-vendors')
@@ -38,18 +40,10 @@ function useVendorsContracts() {
   return data;
 }
 
-export const ContractsSuite: React.FC<Common & { lookups?: LookupsData }> = ({ user, lookups, onNotify, onOpenExport }) => {
-  const s = useSection<'contracts' | 'licenses'>('contracts', [
-    { value: 'contracts', label: 'Contratos & Fornecedores' },
-    { value: 'licenses', label: 'Licenças de software' },
-  ]);
-  const vc = useVendorsContracts();
-  return s.value === 'contracts' ? (
-    <ContractsVendorsModule user={user} onNotify={onNotify} onOpenExport={onOpenExport} sections={s.sections} />
-  ) : (
-    <LicensesSection user={user} lookups={lookups} vendors={vc.vendors} contracts={vc.contracts} onNotify={onNotify} sections={s.sections} />
-  );
-};
+export const ContractsSuite: React.FC<Common & { lookups?: LookupsData }> = ({ user, onNotify, onOpenExport }) => (
+  // Software licences moved to Activos & Configuração → Software (catalogue, installs and licences together).
+  <ContractsVendorsModule user={user} onNotify={onNotify} onOpenExport={onOpenExport} />
+);
 
 export const FinancialSuite: React.FC<Common & { lookups: LookupsData }> = ({ user, lookups, onNotify, onOpenExport }) => {
   const s = useSection<'records' | 'budget' | 'po' | 'investments' | 'costs'>('records', [
@@ -80,7 +74,7 @@ export const ProjectsSuite: React.FC<Common> = ({ user, onNotify, onOpenExport }
     { value: 'workspace', label: 'Planeamento & controlo' },
   ]);
   return s.value === 'portfolio' ? (
-    <ProjectsTasksModule user={user} onNotify={onNotify} onOpenExport={onOpenExport} sections={s.sections} />
+    <ProjectsTasksModule user={user} onNotify={onNotify} onOpenExport={onOpenExport} sections={s.sections} onOpenPlan={() => s.sections.onChange('workspace')} />
   ) : (
     <ProjectWorkspaceSection user={user} onNotify={onNotify} sections={s.sections} />
   );
@@ -88,12 +82,68 @@ export const ProjectsSuite: React.FC<Common> = ({ user, onNotify, onOpenExport }
 
 export const OperationsSuite: React.FC<Common> = ({ user, onNotify, onOpenExport }) => {
   const s = useSection<'monitoring' | 'events'>('monitoring', [
-    { value: 'monitoring', label: 'Monitorização' },
+    { value: 'monitoring', label: 'Monitorização de infra-estrutura' },
     { value: 'events', label: 'Eventos & alertas' },
   ]);
   return s.value === 'monitoring' ? (
     <ItOperationsModule user={user} onNotify={onNotify} onOpenExport={onOpenExport} sections={s.sections} />
   ) : (
     <EventsSection user={user} onNotify={onNotify} sections={s.sections} />
+  );
+};
+
+export type CatalogSection = 'requests' | 'catalog' | 'sla';
+
+/** Catálogo & Pedidos: service requests, the service catalogue that feeds them, and SLA policies. */
+export const CatalogRequestsSuite: React.FC<
+  Common & { lookups: LookupsData; initialSection?: CatalogSection; preselectedService?: string; highlightRef?: string; onRefreshMetrics: () => void }
+> = ({ user, lookups, initialSection = 'requests', preselectedService, highlightRef, onRefreshMetrics, onNotify, onOpenExport }) => {
+  const allowed: Record<CatalogSection, boolean> = {
+    requests: can(user, 'service-requests', 'view'),
+    catalog: can(user, 'service-catalog', 'view'),
+    sla: can(user, 'sla-management', 'view'),
+  };
+  const options = ([
+    { value: 'requests', label: 'Pedidos' },
+    { value: 'catalog', label: 'Catálogo de serviços' },
+    { value: 'sla', label: 'SLA' },
+  ] as Array<{ value: CatalogSection; label: string }>).filter((o) => allowed[o.value]);
+  const pick = (v: CatalogSection) => (allowed[v] ? v : options[0]?.value || 'requests');
+  const [value, setValue] = useState<CatalogSection>(pick(initialSection));
+  const [requested, setRequested] = useState<{ name?: string; n: number }>({ name: preselectedService, n: 0 });
+  useEffect(() => setValue(pick(initialSection)), [initialSection]);
+  useEffect(() => {
+    if (preselectedService) {
+      setRequested((r) => ({ name: preselectedService, n: r.n + 1 }));
+      setValue(pick('requests'));
+    }
+  }, [preselectedService]);
+  const sections = { value, options, onChange: (v: string) => setValue(v as CatalogSection) };
+  if (value === 'catalog')
+    return (
+      <ServiceCatalogModule
+        user={user}
+        onNotify={onNotify}
+        onOpenExport={onOpenExport}
+        sections={sections}
+        onRequestService={(name) => {
+          setRequested((r) => ({ name, n: r.n + 1 }));
+          setValue(pick('requests'));
+        }}
+      />
+    );
+  if (value === 'sla') return <SlaManagementModule user={user} onNotify={onNotify} onOpenExport={onOpenExport} sections={sections} />;
+  return (
+    <ServiceRequestModule
+      key={requested.n}
+      user={user}
+      lookups={lookups}
+      preselectedService={requested.name}
+      onNotify={onNotify}
+      onOpenExport={onOpenExport}
+      onRefreshMetrics={onRefreshMetrics}
+      highlightRef={highlightRef}
+      sections={sections}
+    />
   );
 };

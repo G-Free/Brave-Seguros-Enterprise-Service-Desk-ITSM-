@@ -19,13 +19,20 @@ export function can(user: AuthUser, moduleKey: string, operation: string): boole
 }
 
 /** Permission areas folded into a navigation module (e.g. CMDB inside Activos & Configuração). */
-const MERGED_AREAS: Record<string, string[]> = { 'asset-management': ['cmdb'] };
+const MERGED_AREAS: Record<string, string[]> = {
+  'asset-management': ['cmdb'],
+  'service-requests': ['service-catalog', 'sla-management'],
+  'reports-bi': ['executive-dashboard'],
+};
+
+/** Areas that also open a module without being folded into it (licences: Contracts users manage them in Activos). */
+const SHARED_AREAS: Record<string, string[]> = { 'asset-management': ['contracts-vendors'] };
 
 /** Whether the user may open a navigation module (any of its permission areas grants view). */
 export function canViewModule(user: AuthUser, moduleId: string): boolean {
   // The support portal is for anyone who may open tickets.
   if (moduleId === 'support-portal') return can(user, 'service-desk', 'create');
-  return [moduleId, ...(MERGED_AREAS[moduleId] || [])].some((m) => can(user, m, 'view'));
+  return [moduleId, ...(MERGED_AREAS[moduleId] || []), ...(SHARED_AREAS[moduleId] || [])].some((m) => can(user, m, 'view'));
 }
 
 /** Navigation target for a module id, resolving merged areas (cmdb -> asset-management). */

@@ -15,6 +15,7 @@ import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
 import { BarChartBlock, ChartCard, DonutChartBlock, OverviewGrid, RankList, ReportsPanel, countBy } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
+import { can } from '../lib/permissions';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
 
@@ -35,7 +36,16 @@ export const ItOperationsModule: React.FC<{
   const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selectedOp, setSelectedOp] = useState<any | null>(null);
   const [opNote, setOpNote] = useState('');
-  const [form, setForm] = useState({ targetName: '', targetType: 'Servidor', maintenanceWindow: 'Domingos 02:00–04:00 WAT' });
+  const [form, setForm] = useState({ targetName: '', targetType: 'Servidor' });
+  // Maintenance windows are owned by Change Management (RFCs with schedule and conflict detection).
+  const [windows, setWindows] = useState<any[] | null>(null);
+  useEffect(() => {
+    if (!can(user, 'change-management', 'view')) return;
+    const today = new Date().toISOString().slice(0, 10);
+    apiFetch<any[]>('/api/changes?limit=200')
+      .then((cs) => setWindows(cs.filter((c) => ['Aprovada', 'Agendada', 'Em Execução'].includes(c.status) && String(c.scheduledEnd || c.scheduledStart).slice(0, 10) >= today).sort((a, b) => String(a.scheduledStart).localeCompare(String(b.scheduledStart))).slice(0, 8)))
+      .catch(() => setWindows([]));
+  }, []);
 
   const load = async () => {
     setLoading(true);
@@ -96,7 +106,7 @@ export const ItOperationsModule: React.FC<{
     <ModuleFrame
       sections={sections}
       title="IT Operations Management"
-      description="Monitorização operacional de servidores, aplicações, redes, capacidade, desempenho e janelas de manutenção."
+      description="Monitorização operacional de servidores, aplicações, redes, capacidade e desempenho, com as próximas janelas de manutenção vindas de Gestão de Mudanças."
       alerts={
         rows.some((r) => r.status !== 'Operacional')
           ? [{ label: 'Alerta técnico activo em componente monitorizado', severity: 'warning' }]
@@ -140,6 +150,18 @@ export const ItOperationsModule: React.FC<{
           <ChartCard title="Latência por componente" subtitle="ms" empty={!rows.length}>
             <BarChartBlock horizontal data={[...rows].sort((a, b) => b.latencyMs - a.latencyMs).slice(0, 6).map((r) => ({ name: r.targetName, value: r.latencyMs }))} bars={[{ key: 'value', label: 'Latência (ms)', color: '#6366f1' }]} />
           </ChartCard>
+          {windows && (
+            <ChartCard title="Próximas janelas de manutenção" subtitle="Mudanças aprovadas e agendadas (Gestão de Mudanças)" className="lg:col-span-3" empty={!windows.length}>
+              <ul className="divide-y divide-slate-100 text-xs">
+                {windows.map((c) => (
+                  <li key={c.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                    <span><span className="font-mono font-bold">{c.rfcCode}</span> · {c.title} <span className="text-slate-500">({c.maintenanceWindow})</span></span>
+                    <span className="text-slate-600">{String(c.scheduledStart).replace('T', ' ').slice(0, 16)} → {String(c.scheduledEnd).replace('T', ' ').slice(0, 16)} · <StatusTag value={c.status} /></span>
+                  </li>
+                ))}
+              </ul>
+            </ChartCard>
+          )}
         </OverviewGrid>
       ) : tab === 'reports' ? (
         <ReportsPanel title='Relatório de operações e disponibilidade' description='Componentes monitorizados com disponibilidade, CPU, memória, latência e estado.' highlights={[{ label: 'Componentes', value: rows.length }, { label: 'Operacionais', value: rows.filter((r) => r.status === 'Operacional').length }, { label: 'Degradados', value: rows.filter((r) => r.status !== 'Operacional').length }, { label: 'Uptime médio', value: rows.length ? `${(rows.reduce((s, r) => s + Number(r.availabilityPct), 0) / rows.length).toFixed(2)}%` : '—' }]} onPreview={() => onOpenExport(buildExport())} />
@@ -153,7 +175,7 @@ export const ItOperationsModule: React.FC<{
             <option value="Rede">Rede</option>
             <option value="Base de Dados">Base de Dados</option>
           </select>
-          <input placeholder="Janela de Manutenção" value={form.maintenanceWindow} onChange={(e) => setForm({ ...form, maintenanceWindow: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <p className="text-[11px] text-slate-500">As janelas de manutenção são marcadas em Gestão de Mudanças (RFC agendada), onde os conflitos são detectados.</p>
           <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Guardar</button>
         </form>
       ) : (
@@ -168,7 +190,7 @@ export const ItOperationsModule: React.FC<{
               render: (r) => (
                 <div>
                   <p className="font-semibold text-slate-900">{r.targetName}</p>
-                  <p className="text-[11px] text-slate-500">{r.capacityNote || r.maintenanceWindow}</p>
+                  <p className="text-[11px] text-slate-500">{r.capacityNote || r.targetType}</p>
                 </div>
               ),
             },

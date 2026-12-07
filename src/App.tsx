@@ -31,11 +31,9 @@ const ServiceDeskModule = lazy(() => import('./modules/ServiceDeskModule').then(
 const ChangeManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.ChangeManagementModule })));
 const IncidentManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.IncidentManagementModule })));
 const ProblemManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.ProblemManagementModule })));
-const ServiceRequestModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.ServiceRequestModule })));
-const SlaManagementModule = lazy(() => import('./modules/ItsmCoreModules').then((m) => ({ default: m.SlaManagementModule })));
+const CatalogRequestsSuite = lazy(() => import('./modules/SuiteWrappers').then((m) => ({ default: m.CatalogRequestsSuite })));
 const AssetsConfigModule = lazy(() => import('./modules/AssetsConfigModule').then((m) => ({ default: m.AssetsConfigModule })));
 const KnowledgeBaseModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.KnowledgeBaseModule })));
-const ServiceCatalogModule = lazy(() => import('./modules/AssetsAndServicesModules').then((m) => ({ default: m.ServiceCatalogModule })));
 const ContractsVendorsModule = lazy(() => import('./modules/SuiteWrappers').then((m) => ({ default: m.ContractsSuite })));
 const ItOperationsModule = lazy(() => import('./modules/SuiteWrappers').then((m) => ({ default: m.OperationsSuite })));
 const UserAccessModule = lazy(() => import('./modules/UserAccessModule').then((m) => ({ default: m.UserAccessModule })));
@@ -65,6 +63,8 @@ export default function App() {
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [assetSection, setAssetSection] = useState<'assets' | 'cmdb'>('assets');
+  const [catalogSection, setCatalogSection] = useState<'requests' | 'catalog' | 'sla'>('requests');
+  const [reportsMode, setReportsMode] = useState<'reports-bi' | 'executive-dashboard'>('reports-bi');
   const [policyReader, setPolicyReader] = useState<{ open: boolean; id: number | null }>({ open: false, id: null });
 
   const notify = useCallback(
@@ -175,6 +175,11 @@ export default function App() {
     setHighlightRef(ref);
     if (mod === 'cmdb') setAssetSection('cmdb');
     else if (mod === 'asset-management') setAssetSection('assets');
+    if (mod === 'service-catalog') setCatalogSection('catalog');
+    else if (mod === 'sla-management') setCatalogSection('sla');
+    else if (mod === 'service-requests') setCatalogSection('requests');
+    if (mod === 'executive-dashboard') setReportsMode('executive-dashboard');
+    else if (mod === 'reports-bi') setReportsMode('reports-bi');
     setActiveModule(navTarget(mod) as ModuleId);
   }, []);
 
@@ -273,16 +278,6 @@ export default function App() {
     }
 
     switch (activeModule) {
-      case 'executive-dashboard':
-        return (
-          <ReportsAndExecutiveModule
-            mode="executive-dashboard"
-            user={authUser}
-            lookups={lookups}
-            onNotify={notify}
-            onOpenExport={setExportPayload}
-          />
-        );
       case 'service-desk':
         return (
           <ServiceDeskModule
@@ -323,23 +318,18 @@ export default function App() {
           />
         );
       case 'service-requests':
+      case 'service-catalog':
+      case 'sla-management':
         return (
-          <ServiceRequestModule
+          <CatalogRequestsSuite
             user={authUser}
             lookups={lookups}
+            initialSection={catalogSection}
             preselectedService={preselectedService}
+            highlightRef={highlightRef}
             onNotify={notify}
             onOpenExport={setExportPayload}
             onRefreshMetrics={refreshHubMetrics}
-            highlightRef={highlightRef}
-          />
-        );
-      case 'sla-management':
-        return (
-          <SlaManagementModule
-            user={authUser}
-            onNotify={notify}
-            onOpenExport={setExportPayload}
           />
         );
       case 'asset-management':
@@ -360,19 +350,6 @@ export default function App() {
             user={authUser}
             onNotify={notify}
             onOpenExport={setExportPayload}
-          />
-        );
-      case 'service-catalog':
-        return (
-          <ServiceCatalogModule
-            user={authUser}
-            onNotify={notify}
-            onOpenExport={setExportPayload}
-            onRequestService={(serviceName) => {
-              setPreselectedService(serviceName);
-              setHighlightRef(undefined);
-              setActiveModule('service-requests');
-            }}
           />
         );
       case 'user-access':
@@ -440,7 +417,7 @@ export default function App() {
       case 'reports-bi':
         return (
           <ReportsAndExecutiveModule
-            mode="reports-bi"
+            mode={reportsMode}
             user={authUser}
             lookups={lookups}
             onNotify={notify}

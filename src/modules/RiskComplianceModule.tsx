@@ -35,7 +35,7 @@ export const RiskComplianceModule: React.FC<{
   const sections = {
     value: section,
     options: [
-      { value: 'monitoring', label: 'Monitorização' },
+      { value: 'monitoring', label: 'Monitorização de conformidade' },
       { value: 'risks', label: 'Riscos' },
       { value: 'controls', label: 'Matriz de controlos' },
       { value: 'residual', label: 'Risco residual' },

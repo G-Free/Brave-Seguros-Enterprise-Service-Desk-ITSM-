@@ -15,6 +15,8 @@ import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
 import { RecordDocuments } from '../components/RecordDocuments';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
+
+type Sections = React.ComponentProps<typeof ModuleFrame>['sections'];
 import { useTicketRefs } from '../lib/ticketRefs';
 import { can } from '../lib/permissions';
 import { ChangeTestingPanel, RecurrencePanel, RequestFulfilmentPanel, SlaAtRiskPanel } from '../components/OperationsPanels';
@@ -1053,13 +1055,18 @@ export const ServiceRequestModule: React.FC<{
   onOpenExport: (p: DocumentExportPayload) => void;
   onRefreshMetrics: () => void;
   highlightRef?: string;
-}> = ({ user, lookups, preselectedService, onNotify, onOpenExport, onRefreshMetrics, highlightRef }) => {
+  sections?: Sections;
+}> = ({ user, lookups, preselectedService, onNotify, onOpenExport, onRefreshMetrics, highlightRef, sections }) => {
   const [rows, setRows] = useState<any[]>([]);
   const ticketRefs = useTicketRefs(rows);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>(preselectedService ? 'create' : 'overview');
   const [selected, setSelected] = useState<any | null>(null);
-  const [requestType, setRequestType] = useState(preselectedService || 'Criação de Utilizador & Permissões');
+  const [requestType, setRequestType] = useState('');
+  const [catalog, setCatalog] = useState<any[]>([]);
+  const [catalogItemId, setCatalogItemId] = useState('');
+  const catalogItem = catalog.find((c) => String(c.id) === catalogItemId);
+  const offerings: string[] = catalogItem?.requestOfferings || [];
   const [targetUser, setTargetUser] = useState('');
   const [createTargetUserId, setCreateTargetUserId] = useState('');
   const [createTargetDeptId, setCreateTargetDeptId] = useState('');
@@ -1096,12 +1103,21 @@ export const ServiceRequestModule: React.FC<{
     load();
   }, []);
 
+  // Request form: services and their request offerings come from the Service Catalogue.
   useEffect(() => {
-    if (preselectedService) {
-      setRequestType(preselectedService);
-      setTab('create');
+    if (!can(user, 'service-requests', 'create')) return;
+    apiFetch<any[]>('/api/service-requests/catalog').then(setCatalog).catch(() => setCatalog([]));
+  }, []);
+
+  useEffect(() => {
+    if (!preselectedService || !catalog.length) return;
+    const hit = catalog.find((c) => c.name === preselectedService || (c.requestOfferings || []).includes(preselectedService));
+    if (hit) {
+      setCatalogItemId(String(hit.id));
+      setRequestType((hit.requestOfferings || []).includes(preselectedService) ? preselectedService : hit.requestOfferings?.[0] || hit.name);
     }
-  }, [preselectedService]);
+    setTab('create');
+  }, [preselectedService, catalog]);
 
   const openDetails = (reqRow: any) => {
     setSelected(reqRow);
@@ -1117,7 +1133,8 @@ export const ServiceRequestModule: React.FC<{
       await apiFetch('/api/service-requests', {
         method: 'POST',
         body: JSON.stringify({
-          requestType,
+          catalogItemId: catalogItemId || undefined,
+          requestType: catalogItem && !offerings.length ? catalogItem.name : requestType,
           targetUserId: createTargetUserId || undefined,
           targetDepartmentId: createTargetDeptId || undefined,
           formDataJson: { Beneficiário: targetUser || user.fullName, Justificação: justification },
@@ -1199,8 +1216,9 @@ export const ServiceRequestModule: React.FC<{
 
   return (
     <ModuleFrame
-      title="Service Request Management"
-      description="Pedidos padronizados de acessos, software, equipamentos e configuração com fluxo de aprovação obrigatório e encaminhamento entre áreas."
+      sections={sections}
+      title="Catálogo & Pedidos de Serviço"
+      description="Pedidos dos serviços do catálogo (acessos, software, equipamentos, rede) com aprovação, tarefas de execução e encaminhamento entre áreas."
       kpis={[
         { label: 'Total Pedidos', value: rows.length },
         { label: 'Aprovação Pendente', value: rows.filter((r) => r.approvalStatus === 'Pendente').length, tone: 'amber' },
@@ -1349,35 +1367,47 @@ export const ServiceRequestModule: React.FC<{
         <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-6 max-w-2xl space-y-4">
           <h3 className="text-sm font-bold text-slate-900">Solicitar Serviço Corporativo</h3>
           <div>
-            <label className="block text-xs font-semibold mb-1">Tipo de Pedido</label>
+            <label className="block text-xs font-semibold mb-1">Serviço do catálogo *</label>
             <select
-              value={requestType}
-              onChange={(e) => setRequestType(e.target.value)}
+              required
+              value={catalogItemId}
+              onChange={(e) => {
+                const item = catalog.find((c) => String(c.id) === e.target.value);
+                setCatalogItemId(e.target.value);
+                setRequestType(item?.requestOfferings?.[0] || item?.name || '');
+              }}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
             >
-              {[
-                'Criação de Utilizador & Permissões',
-                'Recuperação de Acessos / MFA',
-                'Instalação de Software Corporativo',
-                'Solicitação de Portátil / Equipamento',
-                'Acesso a Aplicações Core Seguros',
-                'Configuração de Rede / VPN',
-                ...(preselectedService &&
-                ![
-                  'Criação de Utilizador & Permissões',
-                  'Recuperação de Acessos / MFA',
-                  'Instalação de Software Corporativo',
-                  'Solicitação de Portátil / Equipamento',
-                  'Acesso a Aplicações Core Seguros',
-                  'Configuração de Rede / VPN',
-                ].includes(preselectedService)
-                  ? [preselectedService]
-                  : []),
-              ].map((opt) => (
-                <option key={opt} value={opt}>{opt}</option>
+              <option value="">Seleccione o serviço</option>
+              {[...new Set(catalog.map((c) => c.category))].map((cat) => (
+                <optgroup key={cat} label={cat}>
+                  {catalog.filter((c) => c.category === cat).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </optgroup>
               ))}
             </select>
+            {!catalog.length && <p className="text-[11px] text-amber-700 mt-1">Ainda não há serviços publicados no catálogo.</p>}
           </div>
+          {catalogItem && (
+            <div className="space-y-3">
+              {offerings.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Pedido *</label>
+                  <select value={requestType} onChange={(e) => setRequestType(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                    {offerings.map((o) => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </div>
+              )}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-600 space-y-1">
+                <p>{catalogItem.description}</p>
+                <p>
+                  {catalogItem.approvalRequired ? 'Requer aprovação' : 'Pré-aprovado'}
+                  {catalogItem.slaName ? ` · ${/^SLA/i.test(catalogItem.slaName) ? '' : 'SLA '}${catalogItem.slaName}` : ''}
+                  {catalogItem.fulfillmentTasks ? ` · ${catalogItem.fulfillmentTasks} tarefa(s) de execução` : ''}
+                  {catalogItem.estimatedCost ? ` · custo estimado ${Number(catalogItem.estimatedCost).toLocaleString('pt-PT')} Kz` : ''}
+                </p>
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold mb-1">Área / Departamento Destino</label>
@@ -1673,7 +1703,8 @@ export const SlaManagementModule: React.FC<{
   user: AuthUser;
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
-}> = ({ user, onNotify, onOpenExport }) => {
+  sections?: Sections;
+}> = ({ user, onNotify, onOpenExport, sections }) => {
   const [data, setData] = useState<{ policies: any[]; events: any[] }>({ policies: [], events: [] });
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
@@ -1713,7 +1744,8 @@ export const SlaManagementModule: React.FC<{
 
   return (
     <ModuleFrame
-      title="SLA & Performance Management"
+      sections={sections}
+      title="Catálogo & Pedidos de Serviço"
       description="Definição de acordos de nível de serviço, calendários úteis, feriados, alertas preventivos e monitorização de incumprimentos."
       kpis={[
         { label: 'Políticas SLA', value: data.policies.length },
