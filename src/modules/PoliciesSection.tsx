@@ -11,7 +11,8 @@ import { CheckCircle2, Clock, FileDown, Users } from 'lucide-react';
 import { apiFetch, formatDateTimePt } from '../lib/api';
 import type { DocumentExportPayload } from '../lib/exportDocs';
 import { can } from '../lib/permissions';
-import { downloadPolicyPdf } from '../lib/policyPdf';
+import { buildPolicyPdf, downloadPolicyPdf } from '../lib/policyPdf';
+import { DocumentViewer, ViewerSource } from '../components/DocumentViewer';
 import { AuthUser, LookupsData } from '../types/itsm';
 import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
@@ -413,6 +414,7 @@ const PolicyDetail: React.FC<{
 }> = ({ id, user, lookups, risks, onNotify, onClose, onChanged }) => {
   const [data, setData] = useState<any | null>(null);
   const [view, setView] = useState<'doc' | 'readers' | 'versions'>('doc');
+  const [pdfView, setPdfView] = useState<ViewerSource | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<any>(null);
   const [readerFilter, setReaderFilter] = useState<'all' | 'pending' | 'done'>('all');
@@ -507,10 +509,10 @@ const PolicyDetail: React.FC<{
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => downloadPolicyPdf({ ...doc, approvedByName: data.approverName }, user.fullName)}
+              onClick={() => setPdfView({ kind: 'bytes', data: buildPolicyPdf({ ...doc, approvedByName: data.approverName }, user.fullName).output('arraybuffer'), fileName: `${doc.code}-v${doc.version}.pdf`, mimeType: 'application/pdf' })}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
             >
-              <FileDown className="w-3.5 h-3.5" /> PDF
+              <FileDown className="w-3.5 h-3.5" /> Ver PDF oficial
             </button>
             <div className="flex flex-wrap gap-2">
               {editing && (
@@ -688,6 +690,13 @@ const PolicyDetail: React.FC<{
           <RecordDocuments entityType="policy" record={doc} user={user} onNotify={onNotify} title="Documento assinado, pareceres e anexos" />
         </>
       )}
+      <DocumentViewer
+        source={pdfView}
+        onClose={() => setPdfView(null)}
+        watermark={user.fullName}
+        subtitle={doc ? `${doc.docType} · versão ${doc.version} · ${doc.status}` : undefined}
+        onDownload={doc ? () => downloadPolicyPdf({ ...doc, approvedByName: data.approverName }, user.fullName) : undefined}
+      />
     </SideDrawer>
   );
 };

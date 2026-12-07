@@ -30,6 +30,25 @@ export default defineConfig(() => {
           }
         },
       },
+      // PDF viewer: pdf.js standard fonts (for PDFs that do not embed Helvetica/Times/Courier).
+      {
+        name: 'pdfjs-standard-fonts',
+        configureServer(server: {middlewares: {use: (path: string, fn: (req: any, res: any, next: () => void) => void) => void}}): void {
+          const dir = path.resolve(__dirname, 'node_modules/pdfjs-dist/standard_fonts');
+          server.middlewares.use('/pdfjs/standard_fonts/', (req, res, next) => {
+            const file = path.join(dir, path.basename(String(req.url || '').split('?')[0]));
+            if (!file.startsWith(dir) || !fs.existsSync(file)) return next();
+            res.setHeader('Content-Type', 'application/octet-stream');
+            fs.createReadStream(file).pipe(res);
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          const src = path.resolve(__dirname, 'node_modules/pdfjs-dist/standard_fonts');
+          if (fs.existsSync(distDir) && fs.existsSync(src)) fs.cpSync(src, path.resolve(distDir, 'pdfjs/standard_fonts'), {recursive: true, force: true});
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

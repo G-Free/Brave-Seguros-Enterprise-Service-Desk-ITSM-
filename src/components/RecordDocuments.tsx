@@ -7,7 +7,8 @@
  * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, FileDown, FileText, Mail, Paperclip, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Download, Eye, FileDown, FileText, Mail, Paperclip, Trash2, Upload } from 'lucide-react';
+import { DocumentViewer, ViewerSource, canPreview } from './DocumentViewer';
 import { apiFetch, formatDateTimePt } from '../lib/api';
 import type { FichaKind } from '../lib/fichas';
 import { AuthUser } from '../types/itsm';
@@ -84,6 +85,7 @@ export const RecordDocuments: React.FC<{
   const [category, setCategory] = useState(uploadCategories[0]);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [viewing, setViewing] = useState<{ source: ViewerSource; attachment?: Attachment; ficha?: boolean } | null>(null);
   const dark = tone === 'dark';
 
   const load = async () => {
@@ -162,6 +164,18 @@ export const RecordDocuments: React.FC<{
     }
   };
 
+  const viewFicha = async () => {
+    try {
+      const { buildFicha, fichaReference } = await import('../lib/fichas');
+      const doc = await buildFicha(entityType as FichaKind, record, user.fullName);
+      setViewing({ source: { kind: 'bytes', data: doc.output('arraybuffer'), fileName: `Ficha-${fichaReference(entityType as FichaKind, record)}.pdf`, mimeType: 'application/pdf' }, ficha: true });
+    } catch (e: any) {
+      onNotify('error', 'Erro ao gerar ficha', e.message);
+    }
+  };
+
+  const view = (a: Attachment) => setViewing({ source: { kind: 'attachment', id: a.id, fileName: a.fileName, mimeType: a.mimeType }, attachment: a });
+
   const signed = items?.filter((a) => a.category === 'Ficha assinada' || a.category === 'Autorização') || [];
   const contractDoc = items?.find((a) => a.category === 'Contrato assinado');
   const box = dark ? 'bg-slate-800/60 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-800';
@@ -176,9 +190,14 @@ export const RecordDocuments: React.FC<{
           {items && <span className={`font-normal ${muted}`}>({items.length})</span>}
         </h4>
         {hasFicha && (
-          <button type="button" onClick={ficha} className={btn}>
-            <FileDown className="w-3.5 h-3.5" /> Descarregar ficha
-          </button>
+          <span className="flex gap-1.5">
+            <button type="button" onClick={viewFicha} className={btn}>
+              <Eye className="w-3.5 h-3.5" /> Ver ficha
+            </button>
+            <button type="button" onClick={ficha} className={btn}>
+              <FileDown className="w-3.5 h-3.5" /> Descarregar ficha
+            </button>
+          </span>
         )}
       </div>
 
@@ -217,14 +236,23 @@ export const RecordDocuments: React.FC<{
             <li key={a.id} className={`flex items-start gap-2.5 text-[11px] p-2 rounded-lg ${dark ? 'bg-slate-900/50' : 'bg-slate-50'}`}>
               <Icon className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
               <div className="flex-1 min-w-0">
-                <p className="font-semibold truncate">{a.fileName}</p>
+                {canPreview(a.fileName, a.mimeType) ? (
+                  <button type="button" onClick={() => view(a)} className="font-semibold truncate max-w-full text-left hover:underline" title="Abrir na plataforma">{a.fileName}</button>
+                ) : (
+                  <p className="font-semibold truncate">{a.fileName}</p>
+                )}
                 <p className={muted}>
                   {a.category} · {fmtSize(a.sizeBytes)} · {a.uploadedByName} · {formatDateTimePt(a.createdAt)}
                   {a.source === 'Email' && ' · via email'}
                 </p>
                 {a.description && <p className={`${muted} truncate`} title={a.description}>{a.description}</p>}
               </div>
-              <button type="button" onClick={() => download(a)} className="p-1 rounded hover:bg-slate-200/40" aria-label={`Descarregar ${a.fileName}`}>
+              {canPreview(a.fileName, a.mimeType) && (
+                <button type="button" onClick={() => view(a)} className="p-1 rounded hover:bg-slate-200/40" aria-label={`Ver ${a.fileName}`} title="Ver na plataforma">
+                  <Eye className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button type="button" onClick={() => download(a)} className="p-1 rounded hover:bg-slate-200/40" aria-label={`Descarregar ${a.fileName}`} title="Descarregar">
                 <Download className="w-3.5 h-3.5" />
               </button>
               {canRemove && (
@@ -236,6 +264,13 @@ export const RecordDocuments: React.FC<{
           );
         })}
       </ul>
+      <DocumentViewer
+        source={viewing?.source || null}
+        onClose={() => setViewing(null)}
+        watermark={user.fullName}
+        subtitle={viewing?.attachment ? `${viewing.attachment.category} · ${viewing.attachment.uploadedByName} · ${formatDateTimePt(viewing.attachment.createdAt)}` : viewing?.ficha ? 'Ficha pré-preenchida (não assinada)' : undefined}
+        onDownload={viewing ? () => (viewing.attachment ? download(viewing.attachment) : ficha()) : undefined}
+      />
     </section>
   );
 };

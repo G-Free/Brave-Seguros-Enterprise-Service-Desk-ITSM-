@@ -177,6 +177,35 @@ router.get('/attachments/:id/download', requireAuth, async (req: AuthRequest, re
   res.end(row.content);
 });
 
+/**
+ * In-app viewing: the bytes are rendered by the platform's own viewer (PDF pages on canvas,
+ * Word/Excel converted on the client), never executed by the browser. Audited as a view.
+ */
+router.get('/attachments/:id/view', requireAuth, async (req: AuthRequest, res) => {
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ error: 'ID inválido.' });
+  const [row] = await db.select().from(attachments).where(eq(attachments.id, id));
+  if (!row) return res.status(404).json({ error: 'Documento não encontrado.' });
+  const access = await resolveEntityAccess(req.authUser!, row.entityType, row.entityId, 'read');
+  if (!access.ok) return res.status(access.status === 403 ? 403 : 404).json({ error: access.error });
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'inline');
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-File-Type', row.mimeType);
+  res.setHeader('Cache-Control', 'no-store');
+  await recordAuditLog({
+    actorId: req.authUser!.id,
+    actorEmail: req.authUser!.email,
+    actorRole: req.authUser!.roleName,
+    operation: 'ATTACHMENT_VIEW',
+    entityType: AUDIT_ENTITY[row.entityType],
+    entityId: access.ref,
+    newValue: { file: row.fileName },
+  });
+  res.end(row.content);
+});
+
 router.delete('/attachments/:id', requireAuth, async (req: AuthRequest, res) => {
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: 'ID inválido.' });

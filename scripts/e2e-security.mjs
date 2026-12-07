@@ -325,6 +325,13 @@ const cu = await api('/api/users', { method: 'POST', token: adm4, body: { email:
 const colabTok = await firstLogin(colabEmail2, tempPwd, empPwd);
 check('colaborador não vê documentos de ticket alheio', (await api(`/api/attachments?entityType=ticket&entityId=${tA.json.id}`, { token: colabTok })).status === 404);
 check('colaborador não descarrega documento alheio', (await fetch(`${BASE}/api/attachments/${up1.json.id}/download`, { headers: { Authorization: `Bearer ${colabTok}` } })).status === 404);
+check('colaborador não visualiza documento alheio', (await fetch(`${BASE}/api/attachments/${up1.json.id}/view`, { headers: { Authorization: `Bearer ${colabTok}` } })).status === 404);
+check('visualização sem sessão recusada', (await fetch(`${BASE}/api/attachments/${up1.json.id}/view`)).status === 401);
+const vw = await fetch(`${BASE}/api/attachments/${up1.json.id}/view`, { headers: { Authorization: `Bearer ${adm4}` } });
+const vwBuf = Buffer.from(await vw.arrayBuffer());
+check('visualizar na plataforma: bytes íntegros, sem execução pelo browser', vwBuf.equals(pdf) && vw.headers.get('content-type') === 'application/octet-stream' && /sandbox/.test(vw.headers.get('content-security-policy') || '') && vw.headers.get('x-file-type') === 'application/pdf' && vw.headers.get('cache-control') === 'no-store');
+const vwAudit = await api('/api/admin/overview', { token: adm4 });
+check('visualização registada na auditoria', JSON.stringify(vwAudit.json || '').includes('ATTACHMENT_VIEW'), String(vwAudit.status));
 const ownT = await api('/api/tickets', { method: 'POST', token: colabTok, body: { title: 'Meu pedido', description: 'x', category: 'Acessos' } });
 const upOwn = await upload(`/api/attachments?entityType=ticket&entityId=${ownT.json.id}&category=${encodeURIComponent('Ficha assinada')}`, colabTok, 'ficha.pdf', pdf);
 check('colaborador carrega ficha no seu próprio ticket', upOwn.status === 201);
