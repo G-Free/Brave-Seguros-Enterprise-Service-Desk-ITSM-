@@ -191,11 +191,13 @@ async function renewalAlerts() {
     const left = daysUntil(l.endDate);
     if (left === null || l.status === 'Cancelada' || left > l.renewalAlertDays) continue;
     await db.update(softwareLicenses).set({ alertedAt: new Date(), status: left < 0 ? 'Expirada' : 'A expirar' }).where(eq(softwareLicenses.id, l.id));
-    await notifyModuleTeam('contracts-vendors', {
+    // Licences are managed in Activos & Configuração → Licenças; both teams are told.
+    const recipients = [...new Set([...(await resolveModuleRecipients('asset-management')), ...(await resolveModuleRecipients('contracts-vendors'))])];
+    await notifyUsers(recipients, {
       eventType: 'Renovação de licença',
       title: `${l.code} ${left < 0 ? 'expirada' : `expira em ${left} dias`}`,
       message: `${l.name} (${l.quantity} direitos) — fim a ${l.endDate}.`,
-      linkModule: 'contracts-vendors',
+      linkModule: 'asset-management',
       linkEntityId: l.code,
     });
     count++;

@@ -28,6 +28,7 @@ import { StatusTag } from '../components/BrandUI';
 import { DataTable } from '../components/DataTable';
 import { BarChartBlock, ChartCard, DonutChartBlock, countBy } from '../components/Charts';
 import { ModuleFrame, ModuleSubTab } from '../components/ModuleFrame';
+import { can } from '../lib/permissions';
 
 type NotifyFn = (type: 'success' | 'error' | 'info', title: string, desc?: string) => void;
 
@@ -62,8 +63,8 @@ interface Role {
 interface Directory {
   users: DirUser[];
   roles: Role[];
-  departments: Array<{ id: number; name: string }>;
-  teams: Array<{ id: number; name: string; departmentId: number | null }>;
+  departments: Array<{ id: number; name: string; code?: string; branch?: string; costCenter?: string; managerName?: string }>;
+  teams: Array<{ id: number; name: string; departmentId: number | null; supportLevel?: string; leadName?: string }>;
 }
 interface AuditRow {
   id: number;
@@ -84,7 +85,7 @@ const SCOPE_LABELS: Record<string, string> = {
   own: 'Próprios registos', team: 'Equipa', department: 'Departamento', all: 'Toda a organização',
 };
 const PERMISSION_MODULES = [
-  ...MODULES_CATALOG.map((m) => ({ id: m.id, label: m.shortTitle })),
+  ...MODULES_CATALOG.map((m) => ({ id: m.id, label: m.mergedInto ? `${MODULES_CATALOG.find((h) => h.id === m.mergedInto)?.shortTitle} › ${m.shortTitle}` : m.shortTitle })),
   { id: 'ai-assistant', label: 'IA · Assistente Inteligente' },
 ].filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i);
 
@@ -173,7 +174,8 @@ export const UserAccessModule: React.FC<{
       ]}
       activeTab={tab}
       onTabChange={setTab}
-      availableTabs={['overview', 'records', ...(canCreate ? (['create'] as ModuleSubTab[]) : []), 'settings']}
+      availableTabs={['overview', 'records', ...(canCreate ? (['create'] as ModuleSubTab[]) : []), 'history', 'settings']}
+      tabLabelOverrides={{ history: 'Estrutura orgânica' }}
       canCreate={canCreate}
       createLabel="Novo Utilizador"
       onCreateClick={() => setTab('create')}
@@ -195,6 +197,8 @@ export const UserAccessModule: React.FC<{
         })
       }
     >
+      {tab === 'history' && <OrgStructure data={data} canAdmin={can(user, 'user-access', 'admin') || can(user, 'system-admin', 'admin')} onNotify={onNotify} reload={load} />}
+
       {tab === 'overview' && <Overview data={data} stats={stats} roleById={roleById} deptById={deptById} onOpen={(id) => { setSelectedId(id); setTab('records'); }} />}
 
       {tab === 'records' && (
@@ -952,6 +956,51 @@ const NewRoleModal: React.FC<{
         </div>
         </div>
       </form>
+    </div>
+  );
+};
+
+/** Organisational structure (departments / cost centres and their teams) next to the people who belong to it. */
+const OrgStructure: React.FC<{ data: Directory; canAdmin: boolean; onNotify: (t: 'success' | 'error' | 'info', title: string, d?: string) => void; reload: () => void }> = ({ data, canAdmin, onNotify, reload }) => {
+  const [f, setF] = useState({ code: '', name: '', branch: 'Sede Luanda', costCenter: '', managerName: '' });
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/admin/departments', { method: 'POST', body: JSON.stringify(f) });
+      onNotify('success', 'Departamento registado');
+      setF({ code: '', name: '', branch: 'Sede Luanda', costCenter: '', managerName: '' });
+      reload();
+    } catch (err: any) {
+      onNotify('error', 'Erro ao criar departamento', err.message);
+    }
+  };
+  const inp = 'w-full px-3 py-2 rounded-xl border border-slate-200 text-xs';
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      {canAdmin && (
+        <form onSubmit={create} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 h-fit">
+          <h3 className="text-sm font-bold text-slate-900">Novo departamento / centro de custo</h3>
+          <input required placeholder="Código (ex: DEP-COM) *" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} className={`${inp} font-mono`} />
+          <input required placeholder="Nome do departamento *" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={inp} />
+          <input placeholder="Filial / localização" value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })} className={inp} />
+          <input required placeholder="Centro de custo *" value={f.costCenter} onChange={(e) => setF({ ...f, costCenter: e.target.value })} className={`${inp} font-mono`} />
+          <input placeholder="Responsável" value={f.managerName} onChange={(e) => setF({ ...f, managerName: e.target.value })} className={inp} />
+          <button type="submit" className="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Adicionar departamento</button>
+        </form>
+      )}
+      <div className={canAdmin ? 'lg:col-span-2' : 'lg:col-span-3'}>
+        <DataTable
+          rows={data.departments}
+          columns={[
+            { key: 'code', label: 'Código', render: (d: any) => <span className="font-mono font-bold">{d.code}</span> },
+            { key: 'name', label: 'Departamento', render: (d: any) => <div><p className="font-semibold">{d.name}</p><p className="text-[11px] text-slate-500">{d.branch} · {d.managerName}</p></div> },
+            { key: 'cc', label: 'Centro de custo', render: (d: any) => <span className="font-mono">{d.costCenter}</span> },
+            { key: 'teams', label: 'Equipas', render: (d: any) => <span className="text-xs">{data.teams.filter((t) => t.departmentId === d.id).map((t) => `${t.name}${t.supportLevel ? ` (${t.supportLevel})` : ''}`).join(', ') || '—'}</span> },
+            { key: 'people', label: 'Pessoas', align: 'right', render: (d: any) => data.users.filter((u) => u.departmentId === d.id).length },
+          ]}
+          searchFilter={(d: any, q) => `${d.name} ${d.code} ${d.costCenter}`.toLowerCase().includes(q)}
+        />
+      </div>
     </div>
   );
 };

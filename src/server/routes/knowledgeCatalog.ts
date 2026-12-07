@@ -22,6 +22,9 @@ import {
   nextSeq,
 } from './shared.ts';
 import type { AuthRequest } from './shared.ts';
+import { z } from 'zod';
+import { validateBody } from '../validation.ts';
+import { recordAuditLog, slaPolicies } from './shared.ts';
 
 export const router = Router();
 
@@ -121,6 +124,41 @@ router.patch('/knowledge/:id', validate('PATCH /knowledge/:id'), requireAuth, re
 
 router.get('/service-catalog', requireAuth, requirePermission('service-catalog', 'view'), async (req, res) => {
   await sendPage(req, res, serviceCatalog, serviceCatalog.code);
+});
+
+const catalogPatch = z
+  .object({
+    name: z.string().trim().min(3).max(200).optional(),
+    description: z.string().trim().max(4000).optional(),
+    ownerName: z.string().trim().max(120).optional(),
+    criticality: z.enum(['Crítica', 'Alta', 'Média', 'Baixa']).optional(),
+    availabilityHours: z.string().trim().max(60).optional(),
+    approvalRequired: z.boolean().optional(),
+    publicationStatus: z.enum(['Publicado', 'Rascunho', 'Arquivado']).optional(),
+    slaPolicyId: z.union([z.number().int().positive(), z.null()]).optional(),
+    estimatedCost: z.union([z.number().nonnegative().max(1e13), z.null()]).optional(),
+    requestOfferings: z.array(z.string().trim().min(3).max(160)).max(30).optional(),
+    fulfillmentTasks: z.array(z.string().trim().min(3).max(200)).max(30).optional(),
+  })
+  .strip();
+
+/** Maintains a catalogue item: what can be requested, fulfilment tasks, SLA and publication. */
+router.patch('/service-catalog/:id', validateBody(catalogPatch), requireAuth, requirePermission('service-catalog', 'edit'), async (req: AuthRequest, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'ID inválido.' });
+  const [item] = await db.select().from(serviceCatalog).where(eq(serviceCatalog.id, id));
+  if (!item) return res.status(404).json({ error: 'Serviço não encontrado.' });
+  const b = req.body as z.infer<typeof catalogPatch>;
+  if (b.slaPolicyId && !(await db.select({ id: slaPolicies.id }).from(slaPolicies).where(eq(slaPolicies.id, b.slaPolicyId)))[0]) return res.status(400).json({ error: 'Política de SLA inexistente.' });
+  const { requestOfferings, fulfillmentTasks, estimatedCost, ...rest } = b;
+  const set: Record<string, unknown> = { ...rest };
+  if (requestOfferings) set.requestOfferingsJson = [...new Set(requestOfferings)];
+  if (fulfillmentTasks) set.fulfillmentTasksJson = fulfillmentTasks;
+  if (estimatedCost !== undefined) set.estimatedCost = estimatedCost === null ? null : String(estimatedCost);
+  const [row] = await db.update(serviceCatalog).set(set).where(eq(serviceCatalog.id, id)).returning();
+  const u = req.authUser!;
+  await recordAuditLog({ actorId: u.id, actorEmail: u.email, actorRole: u.roleName, operation: 'UPDATE', entityType: 'ServiceCatalog', entityId: item.code, newValue: b as any });
+  res.json(row);
 });
 
 router.post('/service-catalog', validate('POST /service-catalog'), requireAuth, requirePermission('service-catalog', 'create'), async (req: AuthRequest, res) => {

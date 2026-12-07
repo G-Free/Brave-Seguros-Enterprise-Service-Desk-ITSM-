@@ -44,7 +44,7 @@ export const LicensesSection: React.FC<{ user: AuthUser; lookups?: LookupsData; 
   return (
     <ModuleFrame
       sections={sections}
-      title="Contratos, Fornecedores & Licenças"
+      title="Activos & Configuração (CMDB)"
       description="Licenças de software, direitos de utilização, associação a activos e utilizadores, renovações e conformidade."
       alerts={[
         ...(excess.length ? [{ label: `${excess.length} licença(s) com mais instalações do que direitos adquiridos`, severity: 'critical' as const }] : []),
@@ -60,7 +60,7 @@ export const LicensesSection: React.FC<{ user: AuthUser; lookups?: LookupsData; 
       onTabChange={setTab}
       availableTabs={['overview', 'records']}
       tabLabelOverrides={{ records: 'Licenças' }}
-      canCreate={can(user, 'contracts-vendors', 'create')}
+      canCreate={(can(user, 'asset-management', 'create') || can(user, 'contracts-vendors', 'create'))}
       createLabel="Nova licença"
       onCreateClick={() => setCreating(true)}
     >
@@ -155,7 +155,7 @@ const LicenseDetail: React.FC<{ id: number; user: AuthUser; lookups?: LookupsDat
   const { data, reload } = useApi<any>(`/api/licenses/${id}`, onNotify, null);
   const [assign, setAssign] = useState({ assetId: '', userId: '', notes: '' });
   const [edit, setEdit] = useState<{ quantity: string; endDate: string; annualCost: string } | null>(null);
-  const canEdit = can(user, 'contracts-vendors', 'edit');
+  const canEdit = (can(user, 'asset-management', 'edit') || can(user, 'contracts-vendors', 'edit'));
   const l = data?.license;
   const refresh = () => {
     reload();

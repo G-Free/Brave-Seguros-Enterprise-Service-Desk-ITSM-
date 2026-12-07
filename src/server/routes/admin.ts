@@ -6,6 +6,7 @@
  * distribuição, sublicenciamento ou utilização, total ou parcial, sem autorização
  * prévia e por escrito do titular. Consulte o ficheiro LICENSE.
  */
+import { requireAnyPermission } from '../authMiddleware.ts';
 import { Router } from 'express';
 import { validate } from '../validation.ts';
 import {
@@ -162,7 +163,7 @@ router.patch('/admin/workflows/:id/toggle', validate('PATCH /admin/workflows/:id
   res.json(updated);
 });
 
-router.post('/admin/departments', validate('POST /admin/departments'), requireAuth, requirePermission('system-admin', 'admin'), async (req: AuthRequest, res) => {
+router.post('/admin/departments', validate('POST /admin/departments'), requireAuth, requireAnyPermission(['user-access', 'system-admin'], 'admin'), async (req: AuthRequest, res) => {
   try {
     const body = req.body;
     const [created] = await db

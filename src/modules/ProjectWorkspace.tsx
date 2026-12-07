@@ -268,8 +268,10 @@ const RisksView: React.FC<{ ws: any; canEdit: boolean; onNotify: NotifyFn; reloa
     }
   };
   const setStatus = async (r: any, status: string) => (await send(onNotify, `/api/project-risks/${r.id}`, 'PATCH', { status }, 'Risco actualizado')) && reload();
+  const escalate = async (r: any) => (await send<any>(onNotify, `/api/project-risks/${r.id}/escalate`, 'POST', {}, 'Risco escalado para o registo de riscos (IT Risk & Compliance)')) && reload();
   return (
     <Panel title="Registo de riscos do projecto" icon={<AlertTriangle className="w-4 h-4 text-amber-600" />}>
+      <p className="text-[11px] text-slate-500 mb-2">Riscos com P×I ≥ 12 passam automaticamente para o registo de riscos da organização (IT Risk &amp; Compliance); os restantes podem ser escalados manualmente.</p>
       <MiniTable
         rows={ws.risks}
         empty="Sem riscos registados."
@@ -278,6 +280,17 @@ const RisksView: React.FC<{ ws: any; canEdit: boolean; onNotify: NotifyFn; reloa
           { label: 'P×I', render: (r: any) => <Pill tone={r.score >= 20 ? 'red' : r.score >= 12 ? 'amber' : 'slate'}>{r.probability}×{r.impact} = {r.score}</Pill> },
           { label: 'Mitigação', render: (r: any) => r.mitigation || '—' },
           { label: 'Responsável', render: (r: any) => r.ownerName },
+          {
+            label: 'Registo GRC',
+            render: (r: any) =>
+              r.registerCode ? (
+                <Pill tone="indigo">{r.registerCode}</Pill>
+              ) : canEdit && ['Aberto', 'Em mitigação'].includes(r.status) ? (
+                <button type="button" onClick={() => escalate(r)} className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold bg-white hover:bg-slate-50">Escalar</button>
+              ) : (
+                '—'
+              ),
+          },
           {
             label: 'Estado',
             render: (r: any) =>

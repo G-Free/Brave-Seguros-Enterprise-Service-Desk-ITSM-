@@ -901,7 +901,8 @@ export const KnowledgeBaseModule: React.FC<{
             <input placeholder="Etiquetas (separadas por vírgula)" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
           </div>
           <input required placeholder="Resumo curto *" value={form.summary} onChange={(e) => setForm({ ...form, summary: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-          <textarea rows={5} required placeholder="Conteúdo técnico / Procedimento passo-a-passo *" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <p className="text-[11px] text-slate-500">Base de Conhecimento: guias técnicos, soluções de contorno e passo-a-passo. Procedimentos que precisam de aprovação e confirmação de leitura são criados em IT Risk &amp; Compliance → Políticas &amp; Normativos.</p>
+          <textarea rows={5} required placeholder="Conteúdo técnico / passo-a-passo *" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
           <button type="submit" className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Publicar Artigo</button>
         </form>
       ) : (
@@ -1002,11 +1003,36 @@ export const ServiceCatalogModule: React.FC<{
   onNotify: NotifyFn;
   onOpenExport: (p: DocumentExportPayload) => void;
   onRequestService: (serviceName?: string) => void;
-}> = ({ user, onNotify, onOpenExport, onRequestService }) => {
+  sections?: Sections;
+}> = ({ user, onNotify, onOpenExport, onRequestService, sections }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<ModuleSubTab>('overview');
   const [selectedSrv, setSelectedSrv] = useState<any | null>(null);
+  const [srvEdit, setSrvEdit] = useState<{ offerings: string; tasks: string; slaPolicyId: string; publicationStatus: string } | null>(null);
+  const [slaPolicies, setSlaPolicies] = useState<any[]>([]);
+  const canEditCatalog = can(user, 'service-catalog', 'edit');
+  useEffect(() => {
+    if (can(user, 'sla-management', 'view')) apiFetch<any>('/api/sla-policies').then((d) => setSlaPolicies(d.policies || [])).catch(() => undefined);
+  }, []);
+  const openSrv = (r: any) => {
+    setSelectedSrv(r);
+    setSrvEdit({ offerings: (r.requestOfferingsJson || []).join('\n'), tasks: (r.fulfillmentTasksJson || []).join('\n'), slaPolicyId: r.slaPolicyId ? String(r.slaPolicyId) : '', publicationStatus: r.publicationStatus });
+  };
+  const saveSrv = async () => {
+    if (!selectedSrv || !srvEdit) return;
+    const lines = (t: string) => t.split('\n').map((x) => x.trim()).filter(Boolean);
+    try {
+      const body: Record<string, unknown> = { requestOfferings: lines(srvEdit.offerings), fulfillmentTasks: lines(srvEdit.tasks), publicationStatus: srvEdit.publicationStatus };
+      if (slaPolicies.length) body.slaPolicyId = srvEdit.slaPolicyId ? Number(srvEdit.slaPolicyId) : null;
+      const updated = await apiFetch<any>(`/api/service-catalog/${selectedSrv.id}`, { method: 'PATCH', body: JSON.stringify(body) });
+      onNotify('success', 'Serviço actualizado');
+      setSelectedSrv(updated);
+      load();
+    } catch (e: any) {
+      onNotify('error', 'Não foi possível guardar', e.message);
+    }
+  };
   const [form, setForm] = useState({
     name: '',
     category: 'Sistemas e aplicações',
@@ -1054,8 +1080,9 @@ export const ServiceCatalogModule: React.FC<{
 
   return (
     <ModuleFrame
-      title="Service Catalog"
-      description="Portfólio corporativo de serviços de TI organizados por categoria, criticidade, disponibilidade, SLA e aprovações."
+      sections={sections}
+      title="Catálogo & Pedidos de Serviço"
+      description="Catálogo oficial de serviços de TI: categoria, criticidade, disponibilidade, SLA, aprovação e os pedidos que cada serviço oferece."
       kpis={[
         { label: 'Total Serviços', value: rows.length },
         { label: 'Publicados', value: rows.filter((r) => r.publicationStatus === 'Publicado').length, tone: 'emerald' },
@@ -1151,7 +1178,7 @@ export const ServiceCatalogModule: React.FC<{
             },
           ]}
           searchFilter={(r, q) => r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || r.category.toLowerCase().includes(q)}
-          onRowClick={(r) => setSelectedSrv(r)}
+          onRowClick={(r) => openSrv(r)}
         />
       )}
 
@@ -1172,7 +1199,40 @@ export const ServiceCatalogModule: React.FC<{
                 <p><strong>Disponibilidade:</strong> <span className="font-mono">{selectedSrv.availabilityHours}</span></p>
                 <p><strong>Responsável:</strong> {selectedSrv.ownerName}</p>
                 <p><strong>Aprovação:</strong> {selectedSrv.approvalRequired ? 'Obrigatória' : 'Pré-aprovado'}</p>
+                <p><strong>Estado:</strong> {selectedSrv.publicationStatus}</p>
+                <p><strong>SLA:</strong> {slaPolicies.find((p) => p.id === selectedSrv.slaPolicyId)?.name || (selectedSrv.slaPolicyId ? `Política #${selectedSrv.slaPolicyId}` : '—')}</p>
               </div>
+              {srvEdit && (
+                <div className="space-y-3 pt-1">
+                  <label className="block">
+                    <span className="font-semibold">Pedidos disponíveis (um por linha)</span>
+                    <span className="block text-[11px] text-slate-500 mb-1">É o que os colaboradores escolhem no formulário de pedido. Vazio: o pedido é o próprio serviço.</span>
+                    <textarea rows={4} disabled={!canEditCatalog} value={srvEdit.offerings} onChange={(e) => setSrvEdit({ ...srvEdit, offerings: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs disabled:bg-slate-50" />
+                  </label>
+                  <label className="block">
+                    <span className="font-semibold">Tarefas de execução (uma por linha)</span>
+                    <textarea rows={3} disabled={!canEditCatalog} value={srvEdit.tasks} onChange={(e) => setSrvEdit({ ...srvEdit, tasks: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs disabled:bg-slate-50" />
+                  </label>
+                  {canEditCatalog && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {slaPolicies.length > 0 && (
+                        <label className="block"><span className="font-semibold">Política de SLA</span>
+                          <select value={srvEdit.slaPolicyId} onChange={(e) => setSrvEdit({ ...srvEdit, slaPolicyId: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                            <option value="">Sem SLA específico</option>
+                            {slaPolicies.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                          </select>
+                        </label>
+                      )}
+                      <label className="block"><span className="font-semibold">Publicação</span>
+                        <select value={srvEdit.publicationStatus} onChange={(e) => setSrvEdit({ ...srvEdit, publicationStatus: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                          {['Publicado', 'Rascunho', 'Arquivado'].map((x) => <option key={x}>{x}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  {canEditCatalog && <button type="button" onClick={saveSrv} className="px-4 py-2 rounded-xl border border-slate-900 font-semibold">Guardar alterações</button>}
+                </div>
+              )}
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setSelectedSrv(null)} className="px-4 py-2 rounded-xl border border-slate-200 font-semibold">Fechar</button>
                 <button

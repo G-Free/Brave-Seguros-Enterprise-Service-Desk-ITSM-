@@ -605,7 +605,7 @@ check('mudanças: fecho revertida → Falhada', cls2.status === 200 && cls2.json
 // Pedidos multi-tarefa com aprovação por centro de custo
 const cat = await api('/api/service-catalog', { token: adm4 });
 const hw = (cat.json?.rows || cat.json || []).find((s) => s.code === 'SRV-HW-07');
-const sr = await api('/api/service-requests', { method: 'POST', token: colabTok, body: { requestType: 'Novo portátil para analista', catalogItemId: hw?.id } });
+const sr = await api('/api/service-requests', { method: 'POST', token: colabTok, body: { requestType: 'Solicitação de Portátil / Equipamento', catalogItemId: hw?.id } });
 check('pedidos: tarefas do catálogo criadas e custo pendente', sr.status === 201 && sr.json?.costApprovalStatus === 'Pendente', JSON.stringify(sr.json));
 const ful = await api(`/api/service-requests/${sr.json.id}/fulfilment`, { token: adm4 });
 check('pedidos: três tarefas sequenciais', ful.json?.tasks?.length === 3 && ful.json.tasks.every((t) => t.dependsOnPrevious));
@@ -865,6 +865,36 @@ check('GRC: teste de DR fora do RTO abre não conformidade', drt.json?.finding?.
 
 const dash = (await api('/api/grc/monitoring-dashboard?year=2027', { token: adm4 })).json;
 check('GRC: painel de monitorização', dash?.findings?.total >= 3 && dash?.findings?.byClassification?.length && Array.isArray(dash?.byProcess) && dash?.plan?.total >= 4 && dash?.reclassifications?.approved >= 1, JSON.stringify(dash?.findings));
+
+// ── Consolidação de módulos: Catálogo & Pedidos, riscos de projecto no registo GRC
+console.log('[Consolidação: Catálogo & Pedidos, riscos de projecto]');
+const reqCat = await api('/api/service-requests/catalog', { token: colabTok });
+const iam = reqCat.json?.find?.((c) => c.code === 'SRV-IAM-04');
+check('catálogo para pedidos visível a quem pode pedir', reqCat.status === 200 && iam?.requestOfferings?.includes('Recuperação de Acessos / MFA'), JSON.stringify(reqCat.json?.slice?.(0, 2)));
+check('colaborador não altera o catálogo', (await api(`/api/service-catalog/${iam.id}`, { method: 'PATCH', token: colabTok, body: { requestOfferings: ['x pedido'] } })).status === 403);
+check('pedido fora das ofertas do serviço recusado', (await api('/api/service-requests', { method: 'POST', token: colabTok, body: { catalogItemId: iam.id, requestType: 'Pedido inventado' } })).status === 400);
+const okReq = await api('/api/service-requests', { method: 'POST', token: colabTok, body: { catalogItemId: iam.id, requestType: 'Recuperação de Acessos / MFA', formDataJson: { Justificação: 'Perdi o telemóvel' } } });
+check('pedido de uma oferta do catálogo', okReq.status === 201 && okReq.json?.catalogItemId === iam.id && okReq.json?.requestType === 'Recuperação de Acessos / MFA', JSON.stringify(okReq.json));
+const upd = await api(`/api/service-catalog/${iam.id}`, { method: 'PATCH', token: adm4, body: { requestOfferings: ['Criação de Utilizador & Permissões', 'Recuperação de Acessos / MFA', 'Revogação de acessos'], publicationStatus: 'Publicado' } });
+check('gestor do catálogo define as ofertas do serviço', upd.status === 200 && upd.json?.requestOfferingsJson?.includes('Revogação de acessos'));
+const draftSrv = (await api('/api/service-requests/catalog', { token: adm4 })).json.find((c) => c.code === 'SRV-DEV-09');
+await api(`/api/service-catalog/${draftSrv.id}`, { method: 'PATCH', token: adm4, body: { publicationStatus: 'Rascunho' } });
+check('serviço em rascunho sai do formulário e não aceita pedidos', !(await api('/api/service-requests/catalog', { token: colabTok })).json.some((c) => c.id === draftSrv.id) && (await api('/api/service-requests', { method: 'POST', token: colabTok, body: { catalogItemId: draftSrv.id, requestType: draftSrv.name } })).status === 400);
+await api(`/api/service-catalog/${draftSrv.id}`, { method: 'PATCH', token: adm4, body: { publicationStatus: 'Publicado' } });
+const prR = await api('/api/projects', { method: 'POST', token: adm4, body: { name: 'Projecto e2e riscos', objective: 'Testar escalada', startDate: tdy, endDate: plusDays(60), budget: '1000000' } });
+const hiR = await api(`/api/projects/${prR.json.id}/risks`, { method: 'POST', token: adm4, body: { title: 'Fornecedor atrasa entrega', probability: 4, impact: 4, mitigation: 'Penalizações contratuais' } });
+check('risco de projecto alto (≥12) escalado automaticamente', hiR.status === 201 && Boolean(hiR.json?.escalatedRiskId), JSON.stringify(hiR.json));
+const reg = (await api('/api/risks?limit=500', { token: adm4 })).json;
+const regRow = (reg.rows || reg).find((r) => r.id === hiR.json.escalatedRiskId);
+check('risco escalado aparece no registo GRC (categoria Projectos)', regRow?.category === 'Projectos' && regRow?.likelihood === 4 && /Fornecedor atrasa entrega/.test(regRow?.title || ''), JSON.stringify(regRow));
+const loR = await api(`/api/projects/${prR.json.id}/risks`, { method: 'POST', token: adm4, body: { title: 'Equipa de férias', probability: 2, impact: 2 } });
+check('risco baixo fica só no projecto', loR.status === 201 && !loR.json?.escalatedRiskId);
+const escR = await api(`/api/project-risks/${loR.json.id}/escalate`, { method: 'POST', token: adm4, body: {} });
+check('escalada manual de risco baixo', escR.status === 201 && /^RSK-TI-/.test(escR.json?.registerCode || ''));
+check('não escala duas vezes', (await api(`/api/project-risks/${loR.json.id}/escalate`, { method: 'POST', token: adm4, body: {} })).status === 409);
+const wsR = await api(`/api/projects/${prR.json.id}/workspace`, { token: adm4 });
+check('espaço do projecto mostra o código no registo', wsR.json?.risks?.every((r) => /^RSK-TI-/.test(r.registerCode || '')));
+check('licenças: rota aceita a área de activos', (await api('/api/licenses', { token: adm4 })).status === 200);
 
 console.log(`\nResultado: ${pass} OK, ${fail} falhas`);
 process.exit(fail ? 1 : 0);

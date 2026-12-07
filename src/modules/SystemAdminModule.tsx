@@ -44,7 +44,7 @@ export const SystemAdminModule: React.FC<{
   });
 
   const [tab, setTab] = useState<ModuleSubTab>('overview');
-  const [adminSection, setAdminSection] = useState<'general' | 'org' | 'workflows' | 'audit'>('general');
+  const [adminSection, setAdminSection] = useState<'general' | 'workflows' | 'audit'>('general');
   const [generalCfg, setGeneralCfg] = useState({
     appName: 'BRAVE Enterprise Service Desk (ITSM)',
     language: 'Português (AO/PT)',
@@ -53,7 +53,6 @@ export const SystemAdminModule: React.FC<{
     dateFormat: 'DD/MM/YYYY',
   });
   const [wfForm, setWfForm] = useState({ name: '', triggerEntity: 'Ticket', conditionExpr: 'SE prioridade == Crítica', actionExpr: 'Notificar imediatamente Gestor de Service Desk', description: '' });
-  const [deptForm, setDeptForm] = useState({ code: '', name: '', branch: 'Sede Luanda', costCenter: '', managerName: '' });
 
   const load = async () => {
     try {
@@ -107,19 +106,6 @@ export const SystemAdminModule: React.FC<{
       onNotify('error', 'Erro ao alterar workflow', e.message);
     }
   };
-
-  const createDepartment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/admin/departments', { method: 'POST', body: JSON.stringify(deptForm) });
-      onNotify('success', 'Departamento registado');
-      setDeptForm({ code: '', name: '', branch: 'Sede Luanda', costCenter: '', managerName: '' });
-      load();
-    } catch (e: any) {
-      onNotify('error', 'Erro ao criar departamento', e.message);
-    }
-  };
-
 
   const exportBackup = async () => {
     try {
@@ -234,7 +220,6 @@ export const SystemAdminModule: React.FC<{
           {(
             [
               ['general', 'Configuração Geral'],
-              ['org', 'Estrutura Orgânica'],
               ['workflows', 'Motor de Workflows'],
               ['audit', 'Trilha de Auditoria'],
             ] as const
@@ -291,34 +276,6 @@ export const SystemAdminModule: React.FC<{
             Guardar Parâmetros Gerais
           </button>
         </form>
-      )}
-
-      {adminSection === 'org' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <form onSubmit={createDepartment} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 h-fit">
-            <h3 className="text-sm font-bold text-slate-900">Novo Departamento / Centro de Custo</h3>
-            <input required placeholder="Código (ex: DEP-COM) *" value={deptForm.code} onChange={(e) => setDeptForm({ ...deptForm, code: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-            <input required placeholder="Nome do Departamento *" value={deptForm.name} onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-            <input placeholder="Filial / Localização" value={deptForm.branch} onChange={(e) => setDeptForm({ ...deptForm, branch: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-            <input required placeholder="Centro de Custo *" value={deptForm.costCenter} onChange={(e) => setDeptForm({ ...deptForm, costCenter: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
-            <input placeholder="Responsável" value={deptForm.managerName} onChange={(e) => setDeptForm({ ...deptForm, managerName: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
-            <button type="submit" className="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Adicionar Unidade</button>
-          </form>
-
-          <div className="lg:col-span-2">
-            <DataTable
-              rows={data.departments}
-              columns={[
-                { key: 'code', label: 'Código', render: (d) => <span className="font-mono font-bold">{d.code}</span> },
-                { key: 'name', label: 'Departamento', render: (d) => <span className="font-semibold">{d.name}</span> },
-                { key: 'branch', label: 'Filial', render: (d) => d.branch },
-                { key: 'cc', label: 'Centro Custo', render: (d) => <span className="font-mono">{d.costCenter}</span> },
-                { key: 'mgr', label: 'Responsável', render: (d) => d.managerName },
-              ]}
-              searchFilter={(d, q) => d.name.toLowerCase().includes(q) || d.code.toLowerCase().includes(q)}
-            />
-          </div>
-        </div>
       )}
 
       {adminSection === 'workflows' && (

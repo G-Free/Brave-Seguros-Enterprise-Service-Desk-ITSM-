@@ -40,6 +40,7 @@ import {
   projects,
   projectTasks,
   recordAuditLog,
+  risks as riskRegister,
   requireAuth,
   requirePermission,
   serviceCatalog,
@@ -712,6 +713,10 @@ router.get('/projects/:id/workspace', requireAuth, requirePermission('projects-t
     db.select().from(projectRisks).where(eq(projectRisks.projectId, pid)).orderBy(desc(projectRisks.createdAt)),
     db.select().from(purchaseOrders).where(eq(purchaseOrders.projectId, pid)),
   ]);
+  const escalatedIds = risks.map((r) => r.escalatedRiskId).filter((x): x is number => Boolean(x));
+  const registerCodes = new Map(
+    escalatedIds.length ? (await db.select({ id: riskRegister.id, code: riskRegister.riskCode }).from(riskRegister).where(inArray(riskRegister.id, escalatedIds))).map((x) => [x.id, x.code] as [number, string]) : []
+  );
   const now = Date.now();
   const todayStr = new Date().toISOString().slice(0, 10);
   const start = toTime(p.startDate);
@@ -737,7 +742,7 @@ router.get('/projects/:id/workspace', requireAuth, requirePermission('projects-t
       return { ...t, blockedBy: blocker ? { id: blocker.id, title: blocker.title } : null, overdue: t.status !== DONE && t.dueDate < todayStr };
     }),
     costs,
-    risks: risks.map((r) => ({ ...r, score: r.probability * r.impact })),
+    risks: risks.map((r) => ({ ...r, score: r.probability * r.impact, registerCode: r.escalatedRiskId ? registerCodes.get(r.escalatedRiskId) || null : null })),
     purchaseOrders: pos.map((x) => ({ id: x.id, code: x.code, title: x.title, status: x.status, totalAmount: n(x.totalAmount) })),
     metrics: {
       progressPct: p.progressPct,
@@ -940,14 +945,61 @@ router.post('/projects/:id/risks', validateBody(pRiskSchema), requireAuth, requi
   const pid = parseId(req.params.id);
   if (!pid) return res.status(400).json({ error: 'ID inválido.' });
   if (!(await db.select({ id: projects.id }).from(projects).where(eq(projects.id, pid)))[0]) return res.status(404).json({ error: 'Projecto não encontrado.' });
-  const [row] = await db.insert(projectRisks).values({ ...req.body, projectId: pid, ownerName: req.body.ownerName || req.authUser!.fullName }).returning();
+  let [row] = await db.insert(projectRisks).values({ ...req.body, projectId: pid, ownerName: req.body.ownerName || req.authUser!.fullName }).returning();
+  if (row.probability * row.impact >= ESCALATE_SCORE) row = (await escalateProjectRisk(row.id, req.authUser!)).risk;
   res.status(201).json(row);
 });
+/** Project risks at or above this score go to the corporate risk register automatically. */
+const ESCALATE_SCORE = 12;
+
+/** Creates the corporate register entry for a project risk and links both ways (idempotent). */
+async function escalateProjectRisk(riskId: number, actor: { id: number; fullName: string }) {
+  const [r] = await db.select().from(projectRisks).where(eq(projectRisks.id, riskId));
+  if (!r || r.escalatedRiskId) return { risk: r, created: null as null | typeof riskRegister.$inferSelect };
+  const [p] = await db.select().from(projects).where(eq(projects.id, r.projectId));
+  const score = r.probability * r.impact;
+  const total = (await nextSeq('risks')) - 1;
+  const [created] = await db
+    .insert(riskRegister)
+    .values({
+      riskCode: `RSK-TI-${String(total + 10).padStart(3, '0')}`,
+      title: `${p?.projectCode || 'Projecto'} — ${r.title}`,
+      category: 'Projectos',
+      framework: 'Gestão de projectos / ISO 31000',
+      likelihood: r.probability,
+      impact: r.impact,
+      exposureScore: score,
+      exposureLevel: score >= 15 ? 'Crítico' : score >= 10 ? 'Alto' : score >= 5 ? 'Médio' : 'Baixo',
+      ownerName: r.ownerName || actor.fullName,
+      process: 'Projectos',
+      status: 'Em Mitigação',
+      mitigationPlan: r.mitigation,
+      controlDescription: `Escalado do projecto ${p?.projectCode || r.projectId} (${p?.name || ''}).`,
+      dueDate: p?.endDate || new Date().toISOString().slice(0, 10),
+    })
+    .returning();
+  const [linked] = await db.update(projectRisks).set({ escalatedRiskId: created.id }).where(eq(projectRisks.id, r.id)).returning();
+  await notifyModuleTeam('risk-compliance', { eventType: 'Conformidade', title: `Risco de projecto escalado: ${created.riskCode}`, message: `${created.title} (P×I ${score})`, linkModule: 'risk-compliance', linkEntityId: created.riskCode });
+  return { risk: linked, created };
+}
+
+router.post('/project-risks/:id/escalate', requireAuth, requirePermission('projects-tasks', 'edit'), async (req: AuthRequest, res) => {
+  const rid = parseId(req.params.id);
+  if (!rid) return res.status(400).json({ error: 'ID inválido.' });
+  const [r] = await db.select().from(projectRisks).where(eq(projectRisks.id, rid));
+  if (!r) return res.status(404).json({ error: 'Risco não encontrado.' });
+  if (r.escalatedRiskId) return res.status(409).json({ error: 'Este risco já está no registo de riscos.' });
+  const out = await escalateProjectRisk(rid, req.authUser!);
+  await audit(req, 'ESCALATE', 'ProjectRisk', String(rid), { riskCode: out.created?.riskCode });
+  res.status(201).json({ ...out.risk, registerCode: out.created?.riskCode });
+});
+
 router.patch('/project-risks/:id', validateBody(pRiskSchema.partial()), requireAuth, requirePermission('projects-tasks', 'edit'), async (req: AuthRequest, res) => {
   const rid = parseId(req.params.id);
   if (!rid) return res.status(400).json({ error: 'ID inválido.' });
-  const [row] = await db.update(projectRisks).set(req.body).where(eq(projectRisks.id, rid)).returning();
+  let [row] = await db.update(projectRisks).set(req.body).where(eq(projectRisks.id, rid)).returning();
   if (!row) return res.status(404).json({ error: 'Risco não encontrado.' });
+  if (!row.escalatedRiskId && ['Aberto', 'Em mitigação'].includes(row.status) && row.probability * row.impact >= ESCALATE_SCORE) row = (await escalateProjectRisk(row.id, req.authUser!)).risk;
   res.json(row);
 });
 

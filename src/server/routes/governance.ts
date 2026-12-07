@@ -9,6 +9,7 @@
 import { Router } from 'express';
 import { and, asc, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { requireAnyPermission } from '../authMiddleware.ts';
 import { validateBody } from '../validation.ts';
 import {
   budgets,
@@ -51,6 +52,9 @@ import type { AuthRequest, AuthenticatedUser } from './shared.ts';
 import { afterControlTest, complianceStatusFor, effectivenessPct, getMethodology, sampleSizeFor } from './grc.ts';
 
 export const router = Router();
+
+/** Software licences live in Activos (Software) and are also managed by Contracts & Vendors. */
+const LICENCE_AREAS = ['asset-management', 'contracts-vendors'];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -120,7 +124,7 @@ async function detectedInstallsByLicense() {
   return new Map(rows.map((r) => [r.licenseId!, Number(r.machines)]));
 }
 
-router.get('/licenses', requireAuth, requirePermission('contracts-vendors', 'view'), async (_req, res) => {
+router.get('/licenses', requireAuth, requireAnyPermission(LICENCE_AREAS, 'view'), async (_req, res) => {
   const [rows, counts, vend, detected] = await Promise.all([
     db.select().from(softwareLicenses).orderBy(asc(softwareLicenses.name)),
     db.select({ licenseId: licenseAssignments.licenseId }).from(licenseAssignments),
@@ -133,7 +137,7 @@ router.get('/licenses', requireAuth, requirePermission('contracts-vendors', 'vie
   res.json(rows.map((l) => ({ ...l, vendorName: l.vendorId ? vName.get(l.vendorId) || '' : '', ...licenseState(l, used.get(l.id) || 0, detected.get(l.id) || 0) })));
 });
 
-router.get('/licenses/:id', requireAuth, requirePermission('contracts-vendors', 'view'), async (req, res) => {
+router.get('/licenses/:id', requireAuth, requireAnyPermission(LICENCE_AREAS, 'view'), async (req, res) => {
   const lid = parseId(req.params.id);
   if (!lid) return res.status(400).json({ error: 'ID inválido.' });
   const [l] = await db.select().from(softwareLicenses).where(eq(softwareLicenses.id, lid));
@@ -159,7 +163,7 @@ router.get('/licenses/:id', requireAuth, requirePermission('contracts-vendors', 
   res.json({ license: { ...l, ...licenseState(l, assigned.length, detected) }, assignments: assigned, contract });
 });
 
-router.post('/licenses', validateBody(licenseSchema), requireAuth, requirePermission('contracts-vendors', 'create'), async (req: AuthRequest, res) => {
+router.post('/licenses', validateBody(licenseSchema), requireAuth, requireAnyPermission(LICENCE_AREAS, 'create'), async (req: AuthRequest, res) => {
   const b = req.body;
   const code = nextYearCode('LIC', await nextSeq('software_licenses'));
   const qty = b.quantity ?? 1;
@@ -172,7 +176,7 @@ router.post('/licenses', validateBody(licenseSchema), requireAuth, requirePermis
   res.status(201).json(row);
 });
 
-router.patch('/licenses/:id', validateBody(licenseSchema.partial()), requireAuth, requirePermission('contracts-vendors', 'edit'), async (req: AuthRequest, res) => {
+router.patch('/licenses/:id', validateBody(licenseSchema.partial()), requireAuth, requireAnyPermission(LICENCE_AREAS, 'edit'), async (req: AuthRequest, res) => {
   const lid = parseId(req.params.id);
   if (!lid) return res.status(400).json({ error: 'ID inválido.' });
   const b = { ...req.body } as Record<string, unknown>;
@@ -187,7 +191,7 @@ router.post(
   '/licenses/:id/assignments',
   validateBody(z.object({ assetId: optId, userId: optId, notes: str(500).optional(), allowOverAllocation: z.boolean().optional() }).strip()),
   requireAuth,
-  requirePermission('contracts-vendors', 'edit'),
+  requireAnyPermission(LICENCE_AREAS, 'edit'),
   async (req: AuthRequest, res) => {
     const lid = parseId(req.params.id);
     if (!lid) return res.status(400).json({ error: 'ID inválido.' });
@@ -210,7 +214,7 @@ router.post(
   }
 );
 
-router.delete('/license-assignments/:id', requireAuth, requirePermission('contracts-vendors', 'edit'), async (req: AuthRequest, res) => {
+router.delete('/license-assignments/:id', requireAuth, requireAnyPermission(LICENCE_AREAS, 'edit'), async (req: AuthRequest, res) => {
   const aid = parseId(req.params.id);
   if (!aid) return res.status(400).json({ error: 'ID inválido.' });
   const [row] = await db.delete(licenseAssignments).where(eq(licenseAssignments.id, aid)).returning();
